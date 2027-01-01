@@ -69,6 +69,10 @@ To work on it locally:
 cd web && npm install && npm run dev
 ```
 
+## WhatsApp agent
+
+Forward a voice note in WhatsApp and Claude starts on it by itself: see [WHATSAPP.md](WHATSAPP.md).
+
 ## Settings
 
 | Variable | Purpose |

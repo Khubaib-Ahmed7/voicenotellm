@@ -71,3 +71,55 @@ export async function allowSend(ip) {
   const [sends] = await db.multi().incr(id).expire(id, 120).exec();
   return sends <= SENDS_PER_MINUTE;
 }
+
+// --- Forwarded WhatsApp messages ---
+
+const WA = 'whatsapp';
+const DAY = 24 * 60 * 60;
+
+/** False if this message was already received. WhatsApp sometimes delivers one twice. */
+export async function claimMessage(id) {
+  const db = database();
+  const name = `${WA}:seen:${id}`;
+  if (db) return (await db.set(name, 1, { nx: true, ex: 8 * DAY })) === 'OK';
+  return !memory.has(name) && Boolean(memory.set(name, 1));
+}
+
+/** Remembers when the last message came, and which WhatsApp number replies. */
+export async function noteArrival(phoneId) {
+  const arrival = { phoneId, at: Date.now() };
+  const db = database();
+  if (db) await db.set(`${WA}:arrival`, arrival);
+  else memory.set(`${WA}:arrival`, arrival);
+}
+
+export async function lastArrival() {
+  const db = database();
+  return db ? db.get(`${WA}:arrival`) : memory.get(`${WA}:arrival`);
+}
+
+export async function addToBatch(note) {
+  const db = database();
+  const name = `${WA}:batch`;
+  if (db) await db.multi().rpush(name, note).expire(name, DAY).exec();
+  else memory.set(name, [...(memory.get(name) ?? []), note]);
+}
+
+/** Takes every waiting note at once, so that only one caller gets them. */
+export async function takeBatch() {
+  const db = database();
+  const name = `${WA}:batch`;
+  if (db) return (await db.multi().lrange(name, 0, -1).del(name).exec())[0];
+  const batch = memory.get(name) ?? [];
+  memory.delete(name);
+  return batch;
+}
+
+/** Adds to this month's total of transcribed seconds and returns it. */
+export async function countSeconds(seconds) {
+  const db = database();
+  const name = `${WA}:seconds:${new Date().toISOString().slice(0, 7)}`;
+  if (db) return (await db.multi().incrby(name, seconds).expire(name, 32 * DAY).exec())[0];
+  memory.set(name, (memory.get(name) ?? 0) + seconds);
+  return memory.get(name);
+}

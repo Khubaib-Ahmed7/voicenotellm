@@ -4,6 +4,10 @@
   "functions": {
     "api/mcp/[key].js": {
       "maxDuration": 60
+    },
+    "api/whatsapp.js": {
+      "maxDuration": 300,
+      "includeFiles": "src/engine/transcribe.wasm"
     }
   },
   "headers": [

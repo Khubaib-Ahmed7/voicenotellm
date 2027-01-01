@@ -1,9 +1,9 @@
 import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource/noto-nastaliq-urdu/arabic-400.css';
 import './style.css';
-import { decode, SAMPLE_RATE, waveform } from './audio.js';
+import { decode, waveform } from './audio.js';
 import { transcribe } from './speech.js';
-import { isSilent } from './split.js';
+import { isSilent, SAMPLE_RATE } from './split.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'voicenote-key';

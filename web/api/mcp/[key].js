@@ -2,6 +2,7 @@
 import { createMcpHandler } from 'mcp-handler';
 import { z } from 'zod';
 import { isKey, MAX_NOTES, NotConfigured, readNotes } from '../../lib/store.js';
+import { config, sendToOwner } from '../../lib/whatsapp.js';
 
 const instructions = `\
 Reads voice notes that the user transcribed on the Voicenote website. They are usually in Urdu, \
@@ -40,7 +41,9 @@ async function lookUp(key) {
   const ready = all.filter((n) => n.text !== null);
   // Notes finish in order, so an unfinished one older than a finished one was abandoned.
   const abandoned = Math.max(Date.now() - GIVE_UP, ready[0]?.at ?? 0);
-  return { ready, unfinished: all.filter((n) => n.text === null && n.at > abandoned).length };
+  // Notes from WhatsApp can finish in any order, and say how long they may take.
+  const isComing = (n) => (n.until ? n.until > Date.now() : n.at > abandoned);
+  return { ready, unfinished: all.filter((n) => n.text === null && isComing(n)).length };
 }
 
 async function describeNotes(key, count) {
@@ -104,6 +107,25 @@ function handler(request) {
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         ({ count }) => getVoiceNotes(key, count),
+      );
+      if (config().key !== key) return;
+      server.registerTool(
+        'send_whatsapp_to_me',
+        {
+          title: 'Send me a WhatsApp message',
+          description:
+            "Send a short message to the user's own WhatsApp, for example to report finished work. " +
+            'It can only reach the user, never their client.',
+          inputSchema: z.object({ text: z.string().min(1).max(4000) }),
+          annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        },
+        async ({ text }) => {
+          const sent = await sendToOwner(text);
+          return {
+            isError: !sent,
+            content: [{ type: 'text', text: sent ? 'Sent.' : 'WhatsApp did not accept the message.' }],
+          };
+        },
       );
     },
     { serverInfo: { name: 'voicenote', version: '0.1.0' }, instructions },

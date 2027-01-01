@@ -1,9 +1,7 @@
 // Downloads the speech model once and shares the work between copies of the engine.
+import { MODEL_URL } from './model.js';
 import { isSilent, split } from './split.js';
 
-// Urdu GigaAM by Muhammad Umair Mukati (MIT). Writes English words in English letters.
-const MODEL_URL =
-  'https://huggingface.co/umairmukati/urdu-gigaam/resolve/a598e92814dbdcf272ac79bc0c6ef23eb3c2d0bf/urdu-gigaam-Q8_0.gguf';
 const CACHE = 'voicenote-model';
 
 // Each copy uses one processor core and a few hundred MB of memory.

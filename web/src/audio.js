@@ -1,4 +1,4 @@
-export const SAMPLE_RATE = 16_000;
+import { SAMPLE_RATE } from './split.js';
 
 /** Decode an audio file to the 16 kHz mono samples Whisper needs. */
 export async function decode(file) {

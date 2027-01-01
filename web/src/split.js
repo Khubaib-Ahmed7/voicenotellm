@@ -1,4 +1,4 @@
-const SAMPLE_RATE = 16_000;
+export const SAMPLE_RATE = 16_000;
 const LONGEST_PIECE = 20 * SAMPLE_RATE;
 const FRAME = SAMPLE_RATE / 20;
 const SILENCE_PEAK = 0.005;

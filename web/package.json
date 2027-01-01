@@ -8,14 +8,16 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "VOICENOTE_WAIT_MS=0 node --test"
+    "test": "VOICENOTE_WAIT_MS=0 VOICENOTE_QUIET_MS=300 node --test"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.3",
     "@fontsource/noto-nastaliq-urdu": "^6.0.1",
     "@modelcontextprotocol/server": "^2.6.0",
     "@upstash/redis": "^1.41.1",
+    "@vercel/functions": "^4.0.10",
     "mcp-handler": "^2.6.0",
+    "ogg-opus-decoder": "^1.7.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
