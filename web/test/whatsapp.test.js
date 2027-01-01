@@ -112,7 +112,7 @@ test('a forwarded note starts Claude and reports back', async () => {
   assert.deepEqual(JSON.parse(started[0]), [
     { type: 'WhatsApp voice note', from: 'client', text: 'ہوم پیج کا banner' },
   ]);
-  assert.match(replies.join(), /^Claude is working on it: https:\S+\n\nWhat I heard:\nہوم پیج/);
+  assert.match(replies.join(), /^Claude is working on it: https:\S+$/);
   assert.equal((await readNotes(BOX))[0].text, 'ہوم پیج کا banner');
 });
 

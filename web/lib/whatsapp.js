@@ -260,7 +260,6 @@ async function finishBatch(sender, box) {
       'Claude could not be started, so type "read" in Claude instead. If this keeps happening, ' +
       'make a new token and save it on the website.';
   }
-  const heard = notes.filter((n) => n.seconds).map((n) => n.text).join('\n\n');
-  await sendTo(sender, heard ? `${next}\n\nWhat I heard:\n${heard}` : next);
+  await sendTo(sender, next);
   return true;
 }
