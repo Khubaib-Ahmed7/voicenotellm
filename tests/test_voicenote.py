@@ -1,0 +1,110 @@
+import os
+import sys
+
+import anyio
+import av
+import numpy as np
+import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from voicenote_mcp import audio, engine, server
+
+
+def make_note(path, seconds=2.0):
+    """Write a tone as 48 kHz mono Opus in an OGG container, like a WhatsApp voice note."""
+    t = np.arange(int(48_000 * seconds)) / 48_000
+    samples = (np.sin(2 * np.pi * 440 * t) * 12_000).astype(np.int16)
+    with av.open(str(path), "w", format="ogg") as out:
+        stream = out.add_stream("libopus", rate=48_000, layout="mono")
+        for start in range(0, samples.size, 960):
+            block = samples[start : start + 960].reshape(1, -1)
+            frame = av.AudioFrame.from_ndarray(block, format="s16", layout="mono")
+            frame.sample_rate, frame.pts = 48_000, start
+            out.mux(stream.encode(frame))
+        out.mux(stream.encode(None))
+    return path
+
+
+def test_decodes_opus_to_16k_mono(tmp_path):
+    samples = audio.decode(make_note(tmp_path / "note.ogg"))
+    assert samples.dtype == np.float32
+    assert samples.size / audio.SAMPLE_RATE == pytest.approx(2.0, abs=0.05)
+    peak = np.argmax(np.abs(np.fft.rfft(samples))) * audio.SAMPLE_RATE / samples.size
+    assert peak == pytest.approx(440, abs=3)
+
+
+def test_unreadable_file_gives_clear_error(tmp_path):
+    bad = tmp_path / "bad.ogg"
+    bad.write_bytes(b"not audio")
+    with pytest.raises(audio.VoiceNoteError, match="bad.ogg"):
+        audio.decode(bad)
+
+
+def test_latest_picks_newest_audio_oldest_first(tmp_path):
+    for age, name in enumerate(["c.txt", "WhatsApp Ptt new.ogg", "b.OPUS", "a.m4a"]):
+        (tmp_path / name).touch()
+        os.utime(tmp_path / name, (1_000_000 - age, 1_000_000 - age))
+    assert [f.name for f in audio.latest(str(tmp_path))] == ["WhatsApp Ptt new.ogg"]
+    assert [f.name for f in audio.latest(str(tmp_path), 2)] == ["b.OPUS", "WhatsApp Ptt new.ogg"]
+
+
+def test_latest_with_no_notes(tmp_path):
+    with pytest.raises(audio.VoiceNoteError, match="No voice notes"):
+        audio.latest(str(tmp_path))
+
+
+def test_accurate_model_preferred_once_downloaded(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path))
+    monkeypatch.delenv("VOICENOTE_MODEL", raising=False)
+    assert engine.active_model() == engine.FAST_MODEL
+    engine.model_path(engine.ACCURATE_MODEL).touch()
+    assert engine.active_model() == engine.ACCURATE_MODEL
+
+
+def test_broken_download_is_not_kept(tmp_path, monkeypatch):
+    class Response:
+        headers = {}
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *args: None
+        raise_for_status = lambda self: None
+        iter_content = lambda self, size: [b"<html>error page</html>"]
+
+    monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path))
+    monkeypatch.setattr(engine.requests, "get", lambda *args, **kwargs: Response())
+    with pytest.raises(audio.VoiceNoteError, match="incomplete"):
+        engine.download("x")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_silence_is_not_sent_to_the_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path))
+    engine.model_path(engine.FAST_MODEL).touch()  # an empty file would fail to load
+    assert engine.transcribe(np.zeros(48_000, dtype=np.float32)) == ""
+
+
+def test_output_labels_each_note(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "transcribe", lambda samples, language: "ہوم پیج")
+    text = server.transcribe_files([make_note(tmp_path / "one.ogg")], "ur")
+    assert text.startswith("[one.ogg | saved ") and text.endswith("| 2s]\nہوم پیج")
+
+
+def test_server_over_stdio(tmp_path):
+    """Start the real server as Claude Code does and call it without a model installed."""
+    note = make_note(tmp_path / "note.ogg")
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-c", "from voicenote_mcp.cli import main; main()"],
+        env={**os.environ, "VOICENOTE_MODEL_DIR": str(tmp_path / "none")},
+    )
+
+    async def check():
+        async with stdio_client(params) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            tools = {t.name for t in (await session.list_tools()).tools}
+            assert tools == {"transcribe_voice_note", "transcribe_latest_voice_notes"}
+            result = await session.call_tool("transcribe_voice_note", {"path": str(note)})
+            assert result.is_error
+            assert "voicenote-mcp setup" in result.content[0].text
+
+    anyio.run(check)
