@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voicenote: Urdu voice notes to text for Claude</title>
+    <meta
+      name="description"
+      content="Turn Urdu WhatsApp voice notes into text that Claude can read. Free, and the audio stays on your device."
+    />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28" />Voicenote</a>
+      <a href="#connect">Connect Claude</a>
+    </header>
+
+    <main>
+      <section class="intro">
+        <h1>Your client talks in Urdu. Claude gets the text.</h1>
+        <p>
+          Drop in a WhatsApp voice note and it becomes text you can paste into Claude. It's free, and
+          the audio never leaves your device.
+        </p>
+      </section>
+
+      <section class="tool" aria-label="Transcribe a voice note">
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="audio/*,.ogg,.opus,.oga,.m4a" multiple />
+          <strong>Choose voice notes</strong>
+          <span>or drop them here</span>
+        </label>
+        <div class="options">
+          <label for="language">Spoken language</label>
+          <select id="language">
+            <option value="ur">Urdu (and Urdu with English)</option>
+            <option value="hi">Hindi</option>
+            <option value="pa">Punjabi</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <p class="hint">
+          The first time, your browser downloads a free speech model of about 760 MB. Chrome or Edge
+          on a computer works best.
+        </p>
+        <div class="status" id="status" role="status" hidden>
+          <span id="status-text"></span>
+          <progress id="progress" max="1"></progress>
+        </div>
+      </section>
+
+      <section class="notes" id="notes" aria-label="Your transcripts"></section>
+
+      <section class="connect" id="connect">
+        <h2>Connect Claude</h2>
+        <p>
+          Add your private link to Claude once. After that, press <b>Send to Claude</b> on any
+          transcript and ask Claude to read your latest voice note.
+        </p>
+        <div class="link">
+          <input id="link" readonly aria-label="Your private connector link" />
+          <button type="button" id="copy-link">Copy link</button>
+        </div>
+        <ol>
+          <li>In Claude, open <b>Settings</b>, then <b>Connectors</b>.</li>
+          <li>Choose <b>Add custom connector</b>, paste your link and save.</li>
+          <li>In a chat, type: <q>Read my latest voice note and list the changes.</q></li>
+        </ol>
+        <details>
+          <summary>Using Claude Code?</summary>
+          <p>Run this once in your terminal:</p>
+          <code id="command"></code>
+        </details>
+        <p class="hint">
+          Treat this link like a password: anyone who has it can read the transcripts you send. Only
+          text you send is stored, and it is deleted within 7 days of your last note. The
+          link is remembered only in this browser.
+        </p>
+        <div class="manage">
+          <button type="button" class="quiet" id="delete-notes">Delete my sent notes</button>
+          <button type="button" class="quiet" id="new-link">Delete notes and get a new link</button>
+          <span id="manage-status" role="status"></span>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      Transcripts contain mistakes. Check names, prices and dates with your client.
+    </footer>
+
+    <template id="note-template">
+      <article class="note">
+        <header>
+          <svg class="wave" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="meta"><span class="name"></span><span class="length"></span></div>
+        </header>
+        <p class="state" role="status"></p>
+        <textarea aria-label="Transcript" dir="auto" hidden></textarea>
+        <div class="actions" hidden>
+          <button type="button" class="copy">Copy text</button>
+          <button type="button" class="send">Send to Claude</button>
+          <span class="result" role="status"></span>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>

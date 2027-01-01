@@ -37,6 +37,24 @@ voicenote-mcp transcribe ~/Downloads/note.ogg
 
 Transcripts contain mistakes. Check names, numbers, prices and dates with your client.
 
+## Website and Claude connector
+
+[`web/`](web) is a website that does the same job without installing anything. Whisper runs in the
+visitor's browser, so audio is not uploaded. Each visitor gets a private link to add to Claude as a
+custom connector, which reads only the transcripts they choose to send.
+
+To deploy it free on [Vercel](https://vercel.com/new):
+
+1. Import this repository and set **Root Directory** to `web`.
+2. In the project's **Storage** tab, add an **Upstash Redis** database and connect it to the project.
+3. Redeploy, so the site picks up the database settings.
+
+To work on it locally:
+
+```bash
+cd web && npm install && npm run dev
+```
+
 ## Settings
 
 | Variable | Purpose |

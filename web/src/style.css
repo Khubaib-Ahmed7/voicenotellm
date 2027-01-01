@@ -1,0 +1,270 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#e9f0ec, #0d1713);
+  --card: light-dark(#ffffff, #15231d);
+  --ink: light-dark(#10231c, #e6f0eb);
+  --soft: light-dark(#4b6158, #9db3a9);
+  --line: light-dark(#c6d5cd, #2b4036);
+  --green: light-dark(#0b6b4f, #58c79f);
+  --on-green: light-dark(#ffffff, #0b1a14);
+  font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+}
+
+.top,
+main,
+footer {
+  width: min(44rem, 100% - 2.5rem);
+  margin-inline: auto;
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 1.25rem;
+}
+
+a {
+  color: var(--green);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: inherit;
+  font-weight: 700;
+  font-size: 1.15rem;
+  text-decoration: none;
+}
+
+h1 {
+  margin: 3rem 0 1rem;
+  font-size: clamp(2.1rem, 7vw, 3.4rem);
+  font-weight: 750;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+}
+
+.intro p {
+  max-width: 34rem;
+  margin: 0 0 2rem;
+  color: var(--soft);
+  font-size: 1.15rem;
+}
+
+.drop {
+  display: grid;
+  place-items: center;
+  padding: 2.75rem 1rem;
+  border-radius: 1.25rem;
+  background: var(--green);
+  color: var(--on-green);
+  text-align: center;
+  cursor: pointer;
+}
+
+.drop strong {
+  font-size: 1.4rem;
+}
+
+.drop input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.drop.over,
+.drop:focus-within {
+  outline: 3px solid var(--green);
+  outline-offset: 4px;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 1rem;
+}
+
+.hint {
+  margin: 0.75rem 0 0;
+  color: var(--soft);
+  font-size: 0.92rem;
+}
+
+.status {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+progress {
+  width: 100%;
+  accent-color: var(--green);
+}
+
+.notes {
+  display: grid;
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.note,
+.connect {
+  min-width: 0;
+  padding: 1.25rem;
+  border-radius: 1.25rem;
+  background: var(--card);
+}
+
+.wave {
+  display: block;
+  width: 100%;
+  height: 2.5rem;
+}
+
+.wave path {
+  stroke: var(--green);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--soft);
+  font-size: 0.9rem;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  margin: 0.75rem 0 0;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: none;
+  color: inherit;
+  font: 1.15rem / 2.3 'Bricolage Grotesque Variable', 'Noto Nastaliq Urdu', serif;
+  resize: vertical;
+}
+
+.actions,
+.manage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+button,
+select,
+.link input {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+button:hover {
+  border-color: var(--green);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+:is(button, select, input, textarea, a, summary):focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+.send,
+#copy-link {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--on-green);
+}
+
+.quiet {
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.connect {
+  margin-top: 4rem;
+}
+
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.link input {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.connect li {
+  margin-block: 0.4rem;
+}
+
+code {
+  display: block;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+footer {
+  padding-block: 2.5rem;
+  color: var(--soft);
+  font-size: 0.92rem;
+}

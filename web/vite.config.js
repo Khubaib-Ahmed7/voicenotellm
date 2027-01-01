@@ -1,0 +1,37 @@
+import { defineConfig } from 'vite';
+import * as mcp from './api/mcp/[key].js';
+import * as notes from './api/notes.js';
+
+// Runs the Vercel functions in api/ during local development and preview.
+const api = {
+  name: 'local-api',
+  configureServer: ({ middlewares }) => void middlewares.use(serveApi),
+  configurePreviewServer: ({ middlewares }) => void middlewares.use(serveApi),
+};
+
+async function serveApi(req, res, next) {
+  const route = req.url === '/api/notes' ? notes : req.url.startsWith('/api/mcp/') ? mcp : null;
+  if (!route) return next();
+  const handler = route[req.method];
+  if (!handler) return res.writeHead(405).end();
+  const chunks = await Array.fromAsync(req);
+  const headers = Object.entries(req.headers).filter(([, value]) => typeof value === 'string');
+  const body = chunks.length ? Buffer.concat(chunks) : undefined;
+  const url = `http://${req.headers.host}${req.url}`;
+  const response = await handler(new Request(url, { method: req.method, headers, body }));
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  res.end(Buffer.from(await response.arrayBuffer()));
+}
+
+const headers = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
+
+export default defineConfig({
+  plugins: [api],
+  worker: { format: 'es' },
+  build: { target: 'es2022' },
+  server: { headers },
+  preview: { headers },
+});
