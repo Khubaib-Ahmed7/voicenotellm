@@ -2,7 +2,7 @@
 import { createMcpHandler } from 'mcp-handler';
 import { z } from 'zod';
 import { boxOf, connectionOfBox, isKey, MAX_NOTES, NotConfigured, readNotes } from '../../lib/store.js';
-import { isReady, sendTo } from '../../lib/whatsapp.js';
+import { sendTo } from '../../lib/whatsapp.js';
 
 const instructions = `\
 Reads voice notes that the user transcribed on the Voicenote website. They are usually in Urdu, \
@@ -92,7 +92,7 @@ async function handler(request) {
   const key = new URL(request.url).pathname.split('/').pop();
   if (!isKey(key)) return Response.json({ error: 'Not found' }, { status: 404 });
   const box = boxOf(key);
-  const whatsapp = isReady() && (await connectionOfBox(box).catch(() => null));
+  const whatsapp = await connectionOfBox(box).catch(() => null);
 
   return createMcpHandler(
     (server) => {

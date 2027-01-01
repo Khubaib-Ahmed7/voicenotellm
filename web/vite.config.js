@@ -3,6 +3,8 @@ import * as claude from './api/claude.js';
 import * as connect from './api/connect.js';
 import * as mcp from './api/mcp/[key].js';
 import * as notes from './api/notes.js';
+import * as setup from './api/setup.js';
+import * as whatsapp from './api/whatsapp.js';
 
 // Runs the Vercel functions in api/ during local development and preview.
 const api = {
@@ -13,7 +15,13 @@ const api = {
 
 async function serveApi(req, res, next) {
   const path = req.url.split('?')[0];
-  const routes = { '/api/notes': notes, '/api/connect': connect, '/api/claude': claude };
+  const routes = {
+    '/api/notes': notes,
+    '/api/connect': connect,
+    '/api/claude': claude,
+    '/api/setup': setup,
+    '/api/whatsapp': whatsapp,
+  };
   const route = path.startsWith('/api/mcp/') ? mcp : routes[path];
   if (!route) return next();
   const handler = route[req.method];
@@ -30,5 +38,8 @@ async function serveApi(req, res, next) {
 export default defineConfig({
   plugins: [api],
   worker: { format: 'es' },
-  build: { target: 'es2022' },
+  build: {
+    target: 'es2022',
+    rolldownOptions: { input: ['index.html', 'setup.html', 'privacy.html'] },
+  },
 });

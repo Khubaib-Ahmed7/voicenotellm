@@ -84,7 +84,7 @@ const KEEP_CONNECTION = 180 * DAY; // renewed by every message
 
 async function put(name, value, seconds) {
   const db = database();
-  if (db) await db.set(name, value, { ex: seconds });
+  if (db) await db.set(name, value, seconds && { ex: seconds });
   else memory.set(name, value);
 }
 
@@ -98,6 +98,11 @@ async function remove(...names) {
   if (db) await db.del(...names);
   else names.forEach((name) => memory.delete(name));
 }
+
+// The owner's keys for the WhatsApp agent, already encrypted.
+export const saveWhatsApp = (settings) => put(`${WA}:settings`, settings);
+export const readWhatsApp = () => get(`${WA}:settings`);
+export const forgetWhatsApp = () => remove(`${WA}:settings`);
 
 /** True only for the first caller with this name. */
 export async function claim(what, seconds) {

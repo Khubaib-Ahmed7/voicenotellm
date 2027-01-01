@@ -205,9 +205,45 @@ code {
   overflow-wrap: anywhere;
 }
 
-main {
+main,
+footer {
   width: min(38rem, 100% - 2.5rem);
   margin: 3rem auto;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  font-size: 0.92rem;
+}
+
+a:not(.open) {
+  color: var(--green);
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 1rem;
+  font-weight: 600;
+}
+
+.field input {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+
+.primary {
+  margin-top: 1rem;
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--on-green);
 }
 
 h1 {

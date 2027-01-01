@@ -14,60 +14,34 @@ whose, until the person sends `disconnect` or has not used it for 180 days.
 Limits, which keep it free: 3 minutes a note, 45 minutes a month for each person, and 3 hours a
 month for everyone together. Meta's replies are free up to 1,000 a month.
 
-## Setup, about 30 to 45 minutes, once, by the site owner only
+## Setup, once, by the site owner only
 
-You need the website already running on Vercel with Upstash Redis. Meta changes its pages now and
-then, so a button may have a slightly different name.
+You need the website already running on Vercel with Upstash Redis. Nothing else has to be done in
+Vercel. Meta changes its pages now and then, so a button may have a slightly different name.
 
-### 1. Make the agent's number (Meta)
+1. **Create the agent.** At <https://developers.facebook.com/apps>, choose **Create app**, then
+   **Connect with customers through WhatsApp**. In **API Setup**, add your own WhatsApp number under
+   **To** and enter the code it sends you.
+2. **Paste two keys.** On your website, open `/setup`, type your owner password, and paste the app
+   secret and an access token. The page says where to find them. It finds the agent's number and
+   connects Meta to your site by itself.
+3. **Try it.** On your website, tap **Connect WhatsApp**, press Send, and forward a voice note.
 
-1. Go to <https://developers.facebook.com/apps> and sign in with Facebook. Choose **Create app**,
-   then the use case **Connect with customers through WhatsApp**.
-2. Open **API Setup**. Meta gives you a free test number. Under **To**, add your own WhatsApp number
-   and enter the code it sends you.
-3. Press **Send message** there. A test message arrives in your WhatsApp. That chat is your agent:
-   save its number as a contact, for example "Claude". The test number can talk to at most 5 people,
-   and each has to be added under **To** first. To open it to everyone, add a real phone number on
-   the same page. It must not be in use on WhatsApp already.
-4. Open **App settings > Basic**, press **Show** beside **App secret** and keep it for step 3.
+If nothing arrives, check that the app is set to **Live** at the top of the Meta page. Meta may ask
+for a privacy policy address: use your website's address followed by `/privacy`.
 
-### 2. Get a token that does not expire (Meta)
+The token from **API Setup** stops working within a day. `/setup` explains how to make a lasting one.
 
-1. Go to <https://business.facebook.com/settings/system-users>. Add a system user with the role
-   **Admin**.
-2. Press **Assign assets** and give it full control of your app and your WhatsApp account.
-3. Press **Generate token**, choose your app, set it to never expire, and tick
-   `whatsapp_business_messaging` and `whatsapp_business_management`. Keep the token for step 3.
+Meta's free test number can talk to at most 5 people, and each has to be added under **To** first. To
+open the agent to everyone, add a real phone number at Meta that is not in use on WhatsApp already,
+then paste your keys on `/setup` again and choose it.
 
-### 3. Put the settings in Vercel
+The keys are stored encrypted with a secret that is not in the database. If you replace the Redis
+database, paste them again. If you copy this project, set your own owner password in
+[`web/lib/owner.js`](web/lib/owner.js) or as `OWNER_PASSWORD_HASH`.
 
-In your Vercel project, open **Settings > Environment Variables** and add these. Never put them in
-a chat or in this repository.
-
-| Name | Value |
-|---|---|
-| `WHATSAPP_TOKEN` | The token from step 2 |
-| `WHATSAPP_APP_SECRET` | The app secret from step 1 |
-| `WHATSAPP_VERIFY_TOKEN` | Any word you make up |
-| `WHATSAPP_AGENT_NUMBER` | The agent's number from step 1, with country code |
-
-Then open **Deployments** and redeploy the newest one.
-
-### 4. Connect the two (Meta)
-
-1. In your Meta app, open **WhatsApp > Configuration**.
-2. **Callback URL**: your website's address followed by `/api/whatsapp`. **Verify token**: the word
-   you made up. Press **Verify and save**.
-3. Under **Webhook fields**, subscribe to **messages**.
-
-Open your website, tap **Connect WhatsApp** and press Send. The agent should answer "Connected".
-Then forward it a voice note. If nothing arrives, check that the app is set to **Live** at the top of
-the Meta page.
-
-### 5. Let Claude start by itself (optional, for anyone)
+## Let Claude start by itself (optional, for anyone)
 
 On the website, open **Let Claude start by itself** under **Connect WhatsApp** and follow the steps.
 You and every other person do this with your own Claude account, so Claude works only in that
-person's projects and uses only their plan. The token is stored encrypted, and can only start that
-one task. Changing `WHATSAPP_APP_SECRET` makes the saved tokens unreadable, so people would have to
-save them again.
+person's projects and uses only their plan. The token can only start that one task.

@@ -1,9 +1,10 @@
 // The WhatsApp agent: forwarded messages in, Claude at work, answers back.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import * as claude from './claude.js';
+import { GRAPH } from './meta.js';
+import { decrypt } from './secrets.js';
 import * as store from './store.js';
 
-const GRAPH = 'https://graph.facebook.com/v23.0';
 const DAY = 24 * 60 * 60;
 const LONGEST_NOTE = 180; // seconds. Vercel stops the function after 300.
 const TIME_LIMIT = 270_000;
@@ -11,45 +12,32 @@ const SECONDS_PER_MONTH = 180 * 60; // stays inside Vercel's free 4 hours of pro
 const SECONDS_PER_PERSON = 45 * 60;
 const QUIET = Number(process.env.VOICENOTE_QUIET_MS ?? 15_000);
 
-/** Read each time, so a missing setting only affects WhatsApp. */
-function config() {
-  const env = process.env;
-  return {
-    token: env.WHATSAPP_TOKEN,
-    appSecret: env.WHATSAPP_APP_SECRET,
-    verifyToken: env.WHATSAPP_VERIFY_TOKEN,
-    agentNumber: phoneNumber(env.WHATSAPP_AGENT_NUMBER),
-  };
+/** What the owner saved on the setup page, or null. */
+export async function settings() {
+  const saved = await store.readWhatsApp();
+  return saved && decrypt(saved);
 }
-
-/** Digits with the country code. Numbers written as 03xx… are taken to be from Pakistan. */
-function phoneNumber(text = '') {
-  return text.replace(/\D/g, '').replace(/^00/, '').replace(/^0/, '92');
-}
-
-export const isReady = () => {
-  const { token, appSecret, verifyToken, agentNumber } = config();
-  return Boolean(token && appSecret && verifyToken && agentNumber);
-};
-
-export const isVerifyToken = (word) => Boolean(word) && word === config().verifyToken;
 
 /** Opens WhatsApp with the connecting message already typed. */
-export const connectLink = (code) =>
-  `https://wa.me/${config().agentNumber}?text=${encodeURIComponent(`connect ${code}`)}`;
+export const connectLink = ({ agentNumber }, code) =>
+  `https://wa.me/${agentNumber}?text=${encodeURIComponent(`connect ${code}`)}`;
 
-export function isSignedByMeta(body, signature) {
-  const expected = createHmac('sha256', config().appSecret).update(body).digest();
+export function isSignedByMeta({ appSecret }, body, signature) {
+  const expected = createHmac('sha256', appSecret).update(body).digest();
   const given = Buffer.from(signature?.replace(/^sha256=/, '') ?? '', 'hex');
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-const authorization = () => ({ Authorization: `Bearer ${config().token}` });
+async function authorization() {
+  const { token } = (await settings()) ?? {};
+  if (!token) throw new Error('WhatsApp was switched off');
+  return { Authorization: `Bearer ${token}` };
+}
 
 export async function sendTo({ phone, phoneId }, text) {
   const response = await fetch(`${GRAPH}/${phoneId}/messages`, {
     method: 'POST',
-    headers: { ...authorization(), 'Content-Type': 'application/json' },
+    headers: { ...(await authorization()), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       to: phone,
@@ -62,9 +50,10 @@ export async function sendTo({ phone, phoneId }, text) {
 }
 
 async function download(mediaId) {
-  const media = await fetch(`${GRAPH}/${mediaId}`, { headers: authorization() });
+  const headers = await authorization();
+  const media = await fetch(`${GRAPH}/${mediaId}`, { headers });
   if (!media.ok) throw new Error(`Media lookup failed: ${media.status}`);
-  const file = await fetch((await media.json()).url, { headers: authorization() });
+  const file = await fetch((await media.json()).url, { headers });
   if (!file.ok) throw new Error(`Media download failed: ${file.status}`);
   return new Uint8Array(await file.arrayBuffer());
 }

@@ -1,6 +1,6 @@
 // Starting a person's own Claude Code task when they forward something.
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { decrypt, encrypt } from './secrets.js';
 import * as store from './store.js';
 
 // Only this exact kind of address may be called, and only with this kind of token.
@@ -15,32 +15,13 @@ export const Settings = z.object({
     .regex(/^sk-ant-[\w-]{10,500}$/),
 });
 
-// Tokens are encrypted with a secret that is not in the database.
-const secret = () =>
-  Buffer.from(hkdfSync('sha256', process.env.WHATSAPP_APP_SECRET, '', 'claude-settings', 32));
-
-function encrypt(text) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', secret(), iv);
-  const data = Buffer.concat([cipher.update(text), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64url');
-}
-
-function decrypt(text) {
-  const bytes = Buffer.from(text, 'base64url');
-  const decipher = createDecipheriv('aes-256-gcm', secret(), bytes.subarray(0, 12));
-  decipher.setAuthTag(bytes.subarray(12, 28));
-  return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString();
-}
-
-export const save = (box, settings) =>
-  store.saveClaude(box, encrypt(JSON.stringify(settings)));
+export const save = (box, settings) => store.saveClaude(box, encrypt(settings));
 
 /** Starts a session and returns its web address, or null if the person has not set this up. */
 export async function start(box, text) {
   const saved = await store.readClaude(box);
   if (!saved) return null;
-  const { url, token } = JSON.parse(decrypt(saved));
+  const { url, token } = decrypt(saved);
   const response = await fetch(url, {
     method: 'POST',
     headers: {

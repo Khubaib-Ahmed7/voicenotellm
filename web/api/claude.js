@@ -2,7 +2,6 @@
 import { save, Settings } from '../lib/claude.js';
 import { reply, withKey } from '../lib/http.js';
 import { forgetClaude, readClaude } from '../lib/store.js';
-import { isReady } from '../lib/whatsapp.js';
 
 /** Says only whether it is on. The saved token is never sent back. */
 export const GET = (request) =>
@@ -10,7 +9,6 @@ export const GET = (request) =>
 
 export function POST(request) {
   return withKey(request, async (box) => {
-    if (!isReady()) return reply(503, { error: 'WhatsApp is not switched on for this site yet.' });
     const settings = Settings.safeParse(await request.json().catch(() => null));
     if (!settings.success) {
       return reply(400, { error: 'That doesn’t look right. Copy the Fire URL and the Token again.' });

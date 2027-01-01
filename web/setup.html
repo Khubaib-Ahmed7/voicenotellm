@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Set up WhatsApp | Voicenote</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/setup.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Set up WhatsApp</h1>
+      <p class="intro">For the site owner, once. Everyone else just taps a button.</p>
+
+      <form id="login">
+        <label class="field">
+          Your owner password
+          <input type="password" id="password" autocomplete="current-password" required />
+        </label>
+        <button class="primary">Continue</button>
+      </form>
+
+      <div id="setup" hidden>
+        <section class="connect" id="connected" hidden>
+          <h2>WhatsApp is on</h2>
+          <p>Your agent’s number is <b id="agent-number"></b>.</p>
+          <p id="expires" hidden></p>
+          <p>Next, open <a href="/">your website</a> and tap <b>Connect WhatsApp</b>.</p>
+          <button type="button" id="turn-off">Turn off</button>
+        </section>
+
+        <form class="connect" id="keys">
+          <h2>1. Create the agent at Meta</h2>
+          <ol>
+            <li>
+              Open
+              <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener"
+                >developers.facebook.com/apps</a
+              >, press <b>Create app</b> and choose <b>Connect with customers through WhatsApp</b>.
+            </li>
+            <li>
+              Open <b>API Setup</b>. Under <b>To</b>, add your own WhatsApp number and type in the code
+              you get.
+            </li>
+          </ol>
+
+          <h2>2. Paste two keys</h2>
+          <label class="field">
+            App secret
+            <input type="password" id="app-secret" autocomplete="off" required />
+          </label>
+          <p class="hint">In your app: <b>App settings</b>, <b>Basic</b>, <b>Show</b>.</p>
+          <label class="field">
+            Access token
+            <input type="password" id="token" autocomplete="off" required />
+          </label>
+          <p class="hint">
+            To try it now, press <b>Generate access token</b> in <b>API Setup</b>. That one stops
+            within a day. For one that lasts, open
+            <a
+              href="https://business.facebook.com/settings/system-users"
+              target="_blank"
+              rel="noopener"
+              >System users</a
+            >, add an <b>Admin</b>, assign your app and WhatsApp account to it, and generate a token
+            that never expires with <b>whatsapp_business_messaging</b> and
+            <b>whatsapp_business_management</b> ticked.
+          </p>
+          <label class="field" id="account-field" hidden>
+            WhatsApp Business Account ID
+            <input id="account" inputmode="numeric" autocomplete="off" />
+            <span class="hint">It is on the API Setup page, near the phone number.</span>
+          </label>
+          <label class="field" id="number-field" hidden>
+            Which number is the agent?
+            <select id="number"></select>
+          </label>
+          <button class="primary" id="save">Connect</button>
+          <p id="result" role="status"></p>
+        </form>
+        <p class="hint">
+          If Meta asks for a privacy policy address, use <b id="privacy-address"></b>. Your keys are
+          stored encrypted and never shown again.
+        </p>
+      </div>
+      <p id="message" role="alert"></p>
+    </main>
+  </body>
+</html>

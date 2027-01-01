@@ -6,7 +6,8 @@ import * as connect from '../api/connect.js';
 import * as mcp from '../api/mcp/[key].js';
 import { DELETE } from '../api/notes.js';
 import { GET, POST } from '../api/whatsapp.js';
-import { boxOf, readClaude, readNotes, removeAllNotes } from '../lib/store.js';
+import { encrypt } from '../lib/secrets.js';
+import { boxOf, readClaude, readNotes, removeAllNotes, saveWhatsApp } from '../lib/store.js';
 import { handleMessage } from '../lib/whatsapp.js';
 
 const SITE = 'https://example.com';
@@ -15,12 +16,12 @@ const FRIEND = `9233${Date.now()}`.slice(0, 12);
 const newKey = () => randomBytes(24).toString('base64url');
 const KEY = newKey();
 const BOX = boxOf(KEY);
-Object.assign(process.env, {
-  WHATSAPP_TOKEN: 'meta-token',
-  WHATSAPP_APP_SECRET: 'app-secret',
-  WHATSAPP_VERIFY_TOKEN: 'hello',
-  WHATSAPP_AGENT_NUMBER: '+1 555 010 0000',
-});
+const SETTINGS = {
+  token: 'meta-token',
+  appSecret: 'app-secret',
+  verifyToken: 'hello',
+  agentNumber: '15550100000',
+};
 
 const FIRE = 'https://api.anthropic.com/v1/claude_code/routines/trig_owner1/fire';
 const TOKEN = 'sk-ant-oat01-abcdefghij';
@@ -28,6 +29,7 @@ const TOKEN = 'sk-ant-oat01-abcdefghij';
 let replies, started, startedBy, claudeWorks;
 beforeEach(async () => {
   [replies, started, claudeWorks] = [[], [], true];
+  await saveWhatsApp(encrypt(SETTINGS));
   await removeAllNotes(BOX);
   await link(KEY, OWNER);
   await setClaude(KEY);
@@ -244,6 +246,6 @@ test('only calls signed by Meta are accepted', async () => {
 test('answers Meta’s setup check only with the right word', async () => {
   const check = (word) =>
     GET(new Request(`https://x.com/api/whatsapp?hub.verify_token=${word}&hub.challenge=42`));
-  assert.equal(await check('hello').text(), '42');
-  assert.equal(check('nope').status, 403);
+  assert.equal(await (await check('hello')).text(), '42');
+  assert.equal((await check('nope')).status, 403);
 });
