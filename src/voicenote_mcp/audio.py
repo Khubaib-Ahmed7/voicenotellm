@@ -13,6 +13,10 @@ class VoiceNoteError(Exception):
     """A problem the user can act on; the message is shown to them."""
 
 
+class NoVoiceNotes(VoiceNoteError):
+    pass
+
+
 def resolve(path: str) -> Path:
     file = Path(path.strip()).expanduser()
     if not file.is_file():
@@ -34,7 +38,7 @@ def latest(folder: str = "~/Downloads", count: int = 1) -> list[Path]:
         ) from None
     files = [f for f in entries if f.suffix.lower() in AUDIO_EXTENSIONS and f.is_file()]
     if not files:
-        raise VoiceNoteError(f"No voice notes found in {root}. Save one from WhatsApp first.")
+        raise NoVoiceNotes(f"No voice notes found in {root}. Save one from WhatsApp first.")
     files.sort(key=lambda f: f.stat().st_mtime)
     return files[-count:]
 

@@ -26,6 +26,18 @@ Mukati (CC BY-SA 4.0), which is trained for Urdu and writes English words in Eng
 
 You can also say "my last 3 voice notes", or drag an audio file into Claude Code.
 
+### Skip the website
+
+If you use the [Claude connector](#website-and-claude-connector), this sends every WhatsApp voice
+note you save to Downloads to it, as soon as it is saved. Files not named `WhatsApp…` are ignored.
+Copy your private link from the website. You only need to give it once:
+
+```bash
+voicenote-mcp watch <your private link>
+```
+
+Leave it running, then save a note in WhatsApp and type `read` in Claude. Press Ctrl+C to stop.
+
 To transcribe without Claude:
 
 ```bash

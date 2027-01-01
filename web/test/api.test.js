@@ -75,7 +75,7 @@ test('an unfinished note is reported, then replaced by its text', async () => {
   await send(key, 'text-corrected', { id });
   assert.deepEqual((await read(key, { count: 9 })).match(/text-\w+/g), ['text-old', 'text-corrected']);
   assert.doesNotMatch(await read(key), /NOT READY/);
-  await send(key, null, { at: Date.now() - 31 * MINUTE });
+  await send(key, null, { at: Date.now() - 30 * MINUTE }); // abandoned before the finished note
   assert.doesNotMatch(await read(key), /NOT READY/);
 });
 

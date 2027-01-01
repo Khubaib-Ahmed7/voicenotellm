@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Voicenote: Urdu voice notes to text for Claude</title>
+    <title>Voicenote: Urdu voice notes for Claude</title>
     <meta
       name="description"
-      content="Turn Urdu WhatsApp voice notes into text that Claude can read. Free, and the audio stays on your device."
+      content="Paste an Urdu WhatsApp voice note, get the text, and let Claude read it. Free. The audio stays on your device."
     />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <script type="module" src="/src/main.js"></script>
@@ -19,23 +19,21 @@
 
     <main>
       <section class="intro">
-        <h1>Your client talks in Urdu. Claude gets the text.</h1>
-        <p>
-          Paste in a WhatsApp voice note, then tell Claude to read it. It's free, and the audio never
-          leaves your device.
-        </p>
+        <h1>Urdu voice notes, typed out for Claude</h1>
+        <p>Free. The audio never leaves your device.</p>
       </section>
 
       <section class="tool" aria-label="Transcribe a voice note">
         <label class="drop" id="drop">
           <input type="file" id="file" accept="audio/*,.ogg,.opus,.oga,.m4a" multiple />
-          <strong>Paste, drop or choose a voice note</strong>
-          <span>Copy it in WhatsApp, then press Ctrl+V or ⌘V here</span>
+          <strong>Paste the voice note here</strong>
+          <span>Press Ctrl+V or ⌘V, drop the file, or <u>choose it</u></span>
+          <p lang="ur" dir="rtl">وائس نوٹ یہاں پیسٹ کریں</p>
         </label>
         <div class="options">
-          <label for="language">Spoken language</label>
+          <label for="language">They’re speaking</label>
           <select id="language">
-            <option value="ur">Urdu (and Urdu with English)</option>
+            <option value="ur">Urdu, or Urdu mixed with English</option>
             <option value="hi">Hindi</option>
             <option value="pa">Punjabi</option>
             <option value="en">English</option>
@@ -43,15 +41,19 @@
         </div>
         <label class="auto">
           <input type="checkbox" id="auto-send" checked />
-          <span>Send the text to my Claude link automatically. It is stored for up to 7 days.</span>
+          <span>Send the text to Claude as soon as it’s ready (kept for up to 7 days)</span>
         </label>
         <p class="hint">
-          The first time, your browser downloads a free speech model of about 760 MB. Chrome or Edge
-          on a computer works best.
+          Your first note takes longer: the browser has to download a 760 MB speech model. Use Chrome or Edge on a computer if you can.
+        </p>
+        <p id="open" hidden>
+          <a href="https://claude.ai/new?q=Read%20my%20voice%20note" target="_blank" rel="noopener"
+            >Open Claude</a
+          >
+          <span>No need to wait here. Claude gives a note up to 40 seconds to arrive.</span>
         </p>
         <p id="paste-help" role="alert" hidden>
-          That paste had no voice note in it. In WhatsApp, save the voice note to your computer, then
-          drop the file here.
+          There was no voice note in that paste. Save the note from WhatsApp to your computer, then drop the file here.
         </p>
         <div class="status" id="status" role="status" hidden>
           <span id="status-text"></span>
@@ -63,47 +65,52 @@
 
       <section class="connect" id="connect">
         <h2>Connect Claude</h2>
-        <p>
-          Add your private link to Claude once. After that, paste a voice note above and ask Claude to
-          read it.
-        </p>
+        <p>You only do this once.</p>
         <div class="link">
           <input id="link" readonly aria-label="Your private connector link" />
           <button type="button" id="copy-link">Copy link</button>
         </div>
         <ol>
-          <li>In Claude, open <b>Settings</b>, then <b>Connectors</b>.</li>
-          <li>Choose <b>Add custom connector</b>, paste your link and save.</li>
-          <li>In a chat, type: <q>read</q>. If Claude asks for permission, choose <b>Always allow</b>.</li>
+          <li>Copy your link.</li>
+          <li>In Claude, go to <b>Settings</b>, then <b>Connectors</b>, then <b>Add custom connector</b>. Paste the link and save.</li>
+          <li>In any chat, type <b>read</b>. If Claude asks for permission, pick <b>Always allow</b>.</li>
         </ol>
         <details>
-          <summary>Already connected from another browser?</summary>
-          <p>Paste the link you gave Claude, so this browser sends to the same place.</p>
+          <summary>I already have a link</summary>
+          <p>Paste the link you gave Claude. Notes from this browser will go there too.</p>
           <form class="link" id="old-link-form">
             <input id="old-link" aria-label="Your existing link" autocomplete="off" required />
             <button>Use this link</button>
           </form>
         </details>
         <details>
-          <summary>Using Claude Code?</summary>
-          <p>Run this once in your terminal:</p>
+          <summary>I use Claude Code</summary>
+          <p>Run this once:</p>
           <code id="command"></code>
         </details>
+        <details>
+          <summary>I have a Mac and want to skip this page</summary>
+          <p>
+            Install the
+            <a href="https://github.com/Khubaib-Ahmed7/voicenotellm#readme">Mac tool</a>, then leave
+            this running. Every WhatsApp voice note you save to Downloads is sent by itself.
+          </p>
+          <code id="watch-command"></code>
+        </details>
         <p class="hint">
-          Treat this link like a password: anyone who has it can read the transcripts you send. Sent
-          text is deleted after 7 days. Each browser and web address gets its own link, so always use
-          this site in the same browser.
+          Keep the link private. Anyone who has it can read the notes you’ve sent. It belongs to this browser, so come back in the same one.
         </p>
         <div class="manage">
-          <button type="button" class="quiet" id="delete-notes">Delete my sent notes</button>
-          <button type="button" class="quiet" id="new-link">Delete notes and get a new link</button>
+          <button type="button" class="quiet" id="delete-notes">Delete everything I’ve sent</button>
+          <button type="button" class="quiet" id="new-link">Delete everything and change my link</button>
           <span id="manage-status" role="status"></span>
         </div>
       </section>
     </main>
 
     <footer>
-      Transcripts contain mistakes. Check names, prices and dates with your client.
+      <p>It does mishear things. Check names, amounts and dates against the recording.</p>
+      <p lang="ur" dir="rtl">نام، رقم اور تاریخ ایک بار سن کر ملا لیں</p>
     </footer>
 
     <template id="note-template">
@@ -116,7 +123,7 @@
         <button type="button" class="retry" hidden>Try again</button>
         <textarea aria-label="Transcript" dir="auto" hidden></textarea>
         <div class="actions" hidden>
-          <button type="button" class="copy">Copy text</button>
+          <button type="button" class="copy">Copy</button>
           <button type="button" class="send">Send to Claude</button>
           <span class="result" role="status"></span>
         </div>

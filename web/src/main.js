@@ -1,4 +1,4 @@
-import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/libre-franklin';
 import '@fontsource/noto-nastaliq-urdu/arabic-400.css';
 import './style.css';
 import { decode, SAMPLE_RATE, waveform } from './audio.js';
@@ -41,7 +41,7 @@ function transcribeNext() {
   if (current || !queue.length) return;
   current = queue.shift();
   if (!worker) startWorker();
-  if (!device) showStatus('Starting the speech model…');
+  if (!device) showStatus('Getting ready…');
   worker.postMessage({ audio: current.audio, language: current.language, cpuOnly });
 }
 
@@ -52,12 +52,9 @@ function onWorkerMessage({ data }) {
     showDownload(data);
   } else if (data.type === 'progress') {
     showStatus(null);
-    const part = data.total > 1 ? ` part ${data.done + 1} of ${data.total}` : '';
-    const slow =
-      device === 'webgpu'
-        ? ''
-        : ' This browser can’t use your graphics chip, so it may take a few minutes.';
-    current.setState(`Transcribing${part}…${slow}`);
+    const part = data.total > 1 ? ` Part ${data.done + 1} of ${data.total}…` : '';
+    const slow = device === 'webgpu' ? '' : ' This may take a few minutes on this computer.';
+    current.setState(`Transcribing.${part}${slow}`);
   } else if (data.type === 'done') {
     const note = current;
     current = null;
@@ -71,9 +68,12 @@ function onWorkerMessage({ data }) {
 function showDownload({ loaded, total }) {
   const mb = (bytes) => Math.round(bytes / 1e6);
   if (loaded < total) {
-    showStatus(`Getting the speech model: ${mb(loaded)} of ${mb(total)} MB`, loaded / total);
+    showStatus(
+      `Downloading the speech model (first time only): ${mb(loaded)} of ${mb(total)} MB`,
+      loaded / total,
+    );
   } else {
-    showStatus('Starting the speech model…');
+    showStatus('Getting ready…');
   }
 }
 
@@ -99,7 +99,7 @@ function onFailure(modelDownloaded) {
 function showTitle() {
   const busy = current || queue.length || [...notes].some((note) => note.sending);
   const unsent = [...notes].some((note) => note.unsent);
-  const state = busy ? 'Working…' : unsent ? '⚠ Needs attention' : notes.size ? '✓ Ready' : '';
+  const state = busy ? 'Working…' : unsent ? 'Not sent' : notes.size ? 'Ready' : '';
   document.title = state ? `${state} | ${TITLE}` : TITLE;
 }
 
@@ -120,12 +120,12 @@ async function openFile(file, note) {
   try {
     audio = await decode(file);
   } catch {
-    note.setState('This browser can’t open that file. Try Chrome or Edge, or a different file.');
+    note.setState('Couldn’t open this file. Try Chrome or Edge, or another file.');
     return;
   }
   note.setAudio(audio);
   if (isSilent(audio)) {
-    note.setState('This note is silent.');
+    note.setState('There’s no sound in this note.');
     return;
   }
   note.announce();
@@ -141,7 +141,6 @@ function createNote(name) {
   const id = crypto.randomUUID();
   const at = (lastTime = Math.max(Date.now(), lastTime + 1)); // keeps notes in order
   let seconds = 0;
-  let sent = false;
   let sends = Promise.resolve();
 
   find('.name').textContent = name;
@@ -149,7 +148,7 @@ function createNote(name) {
 
   const fit = () => {
     textarea.style.height = 'auto';
-    textarea.style.height = `${textarea.scrollHeight + 2}px`;
+    textarea.style.height = `${textarea.scrollHeight}px`;
   };
   const upload = (text) => callApi('POST', { id, at, name: name.slice(0, 200), seconds, text });
 
@@ -159,6 +158,9 @@ function createNote(name) {
     retried: false,
     sending: false,
     unsent: false,
+    sent: false,
+    announced: false,
+    id,
 
     setState(text) {
       find('.state').textContent = text;
@@ -175,17 +177,21 @@ function createNote(name) {
 
     /** Lets Claude say that a note is on its way, instead of reading an older one. */
     announce() {
-      if ($('auto-send').checked) sends = sends.then(() => upload(null));
+      if (!$('auto-send').checked) return;
+      note.announced = true;
+      $('open').hidden = false;
+      sends = sends.then(() => upload(null));
     },
 
     withdraw() {
+      note.announced = false;
       sends = sends.then(() => callApi('DELETE', undefined, `?id=${id}`));
     },
 
     finish(text) {
       note.audio = null;
       if (!text) {
-        note.setState('No speech found in this note.');
+        note.setState('Couldn’t hear anyone speaking.');
         note.withdraw();
         return;
       }
@@ -199,7 +205,7 @@ function createNote(name) {
     },
 
     fail() {
-      note.setState('This note could not be transcribed. Check your connection, then try again.');
+      note.setState('That didn’t work. Check your internet and try again.');
       find('.retry').hidden = false;
       note.unsent = true;
       note.withdraw();
@@ -213,19 +219,20 @@ function createNote(name) {
       const error = await (sends = sends.then(() => upload(textarea.value)));
       note.sending = false;
       note.unsent = Boolean(error);
-      sent ||= !error;
+      note.sent ||= !error;
+      if (!error) note.announced = false;
       find('.send').disabled = false;
       find('.send').textContent = error ? 'Try sending again' : 'Send again';
-      find('.result').textContent = error ?? 'Sent. Go to Claude and type: read';
+      find('.result').textContent = error ?? 'Sent. Now type “read” in Claude.';
       showTitle();
     },
   };
 
   textarea.oninput = () => {
     fit();
-    if (sent) find('.result').textContent = 'Your correction is sent when you click outside the box.';
+    if (note.sent) find('.result').textContent = 'Click outside the text to send your correction.';
   };
-  textarea.onchange = () => sent && note.send();
+  textarea.onchange = () => note.sent && note.send();
   find('.send').onclick = note.send;
   find('.copy').onclick = async () => {
     find('.result').textContent = await copy(textarea.value, textarea);
@@ -233,12 +240,12 @@ function createNote(name) {
   find('.retry').onclick = () => {
     find('.retry').hidden = true;
     note.unsent = false;
-    note.setState('Waiting…');
+    note.setState('In line…');
     note.announce();
     transcribe(note);
   };
 
-  note.setState('Waiting…');
+  note.setState('In line…');
   notes.add(note);
   return note;
 }
@@ -249,13 +256,30 @@ addEventListener('beforeunload', (event) => {
   }
 });
 
+// Leaving the page: unfinished notes are not coming, so Claude should stop waiting for them.
+addEventListener('pagehide', () => {
+  for (const { announced, id } of notes) {
+    if (!announced) continue;
+    fetch(`/api/notes?id=${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${key}` },
+      keepalive: true,
+    });
+  }
+});
+
+/** Runs right to left like the text, and is drawn to scale: a full line is a minute. */
 function drawWave(svg, samples) {
+  const seconds = samples.length / SAMPLE_RATE;
+  const count = Math.min(120, Math.max(8, Math.round(seconds * 2)));
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  const bars = waveform(samples, 60).map((level, i) => {
+  const bars = waveform(samples, count).map((level, i) => {
     const height = Math.max(1, level * 18);
-    return `M${i * 4 + 2} ${20 - height}V${20 + height}`;
+    return `M${(count - 1 - i) * 4 + 2} ${20 - height}V${20 + height}`;
   });
   path.setAttribute('d', bars.join(''));
+  svg.setAttribute('viewBox', `0 0 ${count * 4} 40`);
+  svg.style.width = `${Math.min(100, (seconds / 60) * 100)}%`;
   svg.replaceChildren(path);
 }
 
@@ -280,19 +304,26 @@ function newKey() {
 
 let key = localStorage.getItem(KEY) ?? newKey();
 
+function useKey(chosen) {
+  key = chosen;
+  localStorage.setItem(KEY, key);
+  showLink();
+}
+
 function showLink() {
   const link = `${location.origin}/api/mcp/${key}`;
   $('link').value = link;
   $('command').textContent = `claude mcp add --scope user --transport http voicenote ${link}`;
+  $('watch-command').textContent = `voicenote-mcp watch ${link}`;
 }
 
 /** Returns an error message, or null when it worked. Tries 3 times if the site can't be reached. */
-async function callApi(method, body, query = '') {
+async function callApi(method, body, query = '', usingKey = key) {
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(`/api/notes${query}`, {
         method,
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${usingKey}`, 'Content-Type': 'application/json' },
         body: body && JSON.stringify(body),
       });
       if (response.ok) return null;
@@ -300,7 +331,7 @@ async function callApi(method, body, query = '') {
     } catch {
       // No connection: fall through and try again.
     }
-    if (attempt === 3) return 'Could not send. Check your connection and try again.';
+    if (attempt === 3) return 'Couldn’t send it. Check your internet and try again.';
     await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
   }
 }
@@ -311,30 +342,33 @@ $('copy-link').onclick = async () => {
 };
 
 $('delete-notes').onclick = async () => {
-  $('manage-status').textContent = (await callApi('DELETE')) ?? 'Your sent notes are deleted.';
+  $('manage-status').textContent = (await callApi('DELETE')) ?? 'Deleted.';
 };
 
 $('new-link').onclick = async () => {
-  const error = await callApi('DELETE');
-  if (!error) {
-    key = newKey();
-    showLink();
-  }
-  $('manage-status').textContent = error ?? 'New link ready. Update it in Claude.';
+  // Switch first, so a note that finishes meanwhile goes to the new link.
+  const oldKey = key;
+  key = newKey();
+  showLink();
+  const error = await callApi('DELETE', undefined, '', oldKey);
+  if (error) useKey(oldKey);
+  $('manage-status').textContent = error ?? 'Your link has changed. Put the new one in Claude.';
 };
 
 $('old-link-form').onsubmit = (event) => {
   event.preventDefault();
   const found = $('old-link').value.trim().match(/\/api\/mcp\/([\w-]{32})$/);
   if (found) {
-    key = found[1];
-    localStorage.setItem(KEY, key);
-    showLink();
+    useKey(found[1]);
     $('old-link').value = '';
+    for (const note of notes) {
+      if (note.sent) note.send();
+      else if (note.announced) note.announce();
+    }
   }
   $('manage-status').textContent = found
-    ? 'This browser now uses that link.'
-    : 'That doesn’t look like a Voicenote link.';
+    ? 'Done. This browser now uses that link.'
+    : 'That isn’t a Voicenote link. Copy the whole thing and try again.';
 };
 
 // Ask the browser not to clear the link and the speech model when space runs low.

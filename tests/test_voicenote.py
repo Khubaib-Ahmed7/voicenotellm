@@ -8,7 +8,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from voicenote_mcp import audio, engine, server
+from voicenote_mcp import audio, engine, server, watch
 
 
 def make_note(path, seconds=2.0):
@@ -79,6 +79,37 @@ def test_output_labels_each_note(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "transcribe", lambda samples, language: "ہوم پیج")
     text = server.transcribe_files([make_note(tmp_path / "one.ogg")], "ur")
     assert text.startswith("[one.ogg | saved ") and text.endswith("| 2s]\nہوم پیج")
+
+
+def test_watch_sends_only_new_whatsapp_notes(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path / "models"))
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    make_note(downloads / "WhatsApp Audio old.opus")
+    watch.save_link("https://example.com/api/mcp/" + "k" * 32)
+    engine.model_path(engine.active_model()).touch()
+    monkeypatch.setattr(engine, "transcribe", lambda samples: "ہیلو")
+    sent, ticks = [], iter(range(5))
+    monkeypatch.setattr(watch, "send", lambda file, _id, text, *_: sent.append((file.name, text)))
+
+    def sleep(_):
+        tick = next(ticks, None)
+        if tick is None:
+            raise KeyboardInterrupt
+        if tick == 1:
+            make_note(downloads / "WhatsApp Audio new.opus")
+            make_note(downloads / "song.ogg")
+
+    monkeypatch.setattr(watch.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt):
+        watch.watch(str(downloads))
+    assert sent == [("WhatsApp Audio new.opus", None), ("WhatsApp Audio new.opus", "ہیلو")]
+    assert watch.config_file().stat().st_mode & 0o077 == 0
+
+
+def test_watch_rejects_a_wrong_link():
+    with pytest.raises(audio.VoiceNoteError, match="not a Voicenote link"):
+        watch.save_link("https://example.com/")
 
 
 def test_server_over_stdio(tmp_path):
