@@ -54,6 +54,12 @@ test('a sent note is readable through the connector, only with its own key', asy
   assert.match(await read(newKey()), /^No voice notes here/);
 });
 
+test('Claude gets both versions of a note', async () => {
+  const key = newKey();
+  await send(key, 'sittele کریں', { second: 'سٹل کریں' });
+  assert.match(await read(key), /\nA: sittele کریں\nB: سٹل کریں$/);
+});
+
 test('notes added together are read together, oldest first, without older ones', async () => {
   const key = newKey();
   await send(key, 'text-b', { at: Date.now() - MINUTE });

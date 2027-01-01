@@ -101,7 +101,7 @@ const speech = (text, { seconds = 5, delay = 0 } = {}) => ({
   transcribe: async () => {
     await new Promise((resolve) => setTimeout(resolve, delay));
     if (text instanceof Error) throw text;
-    return text;
+    return { text, second: text && `${text} (B)` };
   },
 });
 const voice = () => ({ id: randomUUID(), type: 'audio', audio: { id: '1', voice: true, mime_type: 'audio/ogg; codecs=opus' }, from: OWNER, phoneId: '55', context: { forwarded: true } });
@@ -110,7 +110,12 @@ const words = (body) => ({ id: randomUUID(), type: 'text', text: { body }, from:
 test('a forwarded note starts Claude and reports back', async () => {
   await hear(voice(), speech('ہوم پیج کا banner'));
   assert.deepEqual(JSON.parse(started[0]), [
-    { type: 'WhatsApp voice note', from: 'client', text: 'ہوم پیج کا banner' },
+    {
+      type: 'WhatsApp voice note',
+      from: 'client',
+      text: 'ہوم پیج کا banner',
+      heard_by_second_model: 'ہوم پیج کا banner (B)',
+    },
   ]);
   assert.match(replies.join(), /^Claude is working on it: https:\S+$/);
   assert.equal((await readNotes(BOX))[0].text, 'ہوم پیج کا banner');

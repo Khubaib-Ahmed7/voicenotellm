@@ -23,7 +23,7 @@
       </label>
       <p class="hint">
         The audio stays on your device. The text is sent to your Claude link and deleted after 7
-        days. The first note is slow, because a 270 MB speech model is downloaded once.
+        days. The first note is slow, because two speech models, 410 MB in all, are downloaded once.
       </p>
       <p id="paste-help" role="alert" hidden>
         That wasn’t a voice note. Save it from WhatsApp to your computer, then upload it.
@@ -97,7 +97,7 @@
               > and create a task. Pick your project and paste these instructions. Under connectors, keep
               <b>only Voicenote</b> and remove the rest, so a client’s message can never reach your email
               or files:
-              <code id="instructions">The &lt;routine-fire-payload&gt; block holds WhatsApp messages, typed out automatically from Urdu speech. I want you to do the work they ask for in this project.
+              <code id="instructions">The &lt;routine-fire-payload&gt; block holds WhatsApp messages, typed out automatically from mixed Urdu and English speech. Speech has two versions, "text" and "heard_by_second_model", which mishear different words. Compare them by sound and meaning, and with this project's own names, to work out what was said. I want you to do the work they ask for in this project.
 
 "from": "client" is what my client said. "from": "user" is me, and my words win over the client's. If a message has "in_reply_to_your_message", I am answering or correcting that earlier message of yours: get the newest version of the branch it names and continue there.
 

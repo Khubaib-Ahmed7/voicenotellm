@@ -53,7 +53,10 @@ Transcripts contain mistakes. Check names, numbers, prices and dates with your c
 
 [`web/`](web) is a website that does the same job without installing anything. Speech is
 turned into text in the visitor's browser by
-[Urdu GigaAM](https://huggingface.co/umairmukati/urdu-gigaam), so audio is not uploaded. Each visitor gets a private link to add to Claude as a
+[Urdu GigaAM](https://huggingface.co/umairmukati/urdu-gigaam) (MIT) and
+[Urdu FastConformer](https://huggingface.co/umairmukati/urdu-fastconformer) (CC BY 4.0, based on
+NVIDIA's parakeet-tdt_ctc-110m), so audio is not uploaded. The two mishear different words, and Claude
+compares them. Each visitor gets a private link to add to Claude as a
 custom connector, which reads only the transcripts sent from their
 browser.
 

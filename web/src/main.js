@@ -25,7 +25,7 @@ const mb = (bytes) => Math.round(bytes / 1e6);
 const report = {
   onDownload(loaded, total) {
     showStatus(
-      `Downloading the speech model (first time only): ${mb(loaded)} of ${mb(total)} MB`,
+      `Downloading the speech models (first time only): ${mb(loaded)} of ${mb(total)} MB`,
       total ? loaded / total : undefined,
     );
   },
@@ -41,16 +41,16 @@ async function transcribeNotes() {
   if (current) return;
   while ((current = queue.shift())) {
     current.setState('Getting ready…');
-    let text = null;
-    for (let attempt = 1; text === null && attempt <= 2; attempt++) {
-      text = await transcribe(current.audio, report).catch((error) => {
+    let result = null;
+    for (let attempt = 1; !result && attempt <= 2; attempt++) {
+      result = await transcribe(current.audio, report).catch((error) => {
         console.error(error);
         return null;
       });
     }
     showStatus(null);
-    if (text === null) current.fail();
-    else current.finish(text);
+    if (result) current.finish(result);
+    else current.fail();
   }
   showTitle();
 }
@@ -115,7 +115,12 @@ function createNote(name) {
     textarea.style.height = 'auto';
     textarea.style.height = `${textarea.scrollHeight + 2}px`;
   };
-  const upload = (text) => callApi('POST', { id, at, name: name.slice(0, 200), seconds, text });
+  let heard = {};
+  // A correction replaces both versions.
+  const upload = (text) => {
+    const second = text === heard.text ? heard.second : undefined;
+    return callApi('POST', { id, at, name: name.slice(0, 200), seconds, text, second });
+  };
 
   const note = {
     audio: null,
@@ -149,7 +154,9 @@ function createNote(name) {
       sends = sends.then(() => callApi('DELETE', undefined, `?id=${id}`));
     },
 
-    finish(text) {
+    finish(result) {
+      const { text } = result;
+      heard = result;
       note.audio = null;
       if (!text) {
         note.setState('Couldn’t hear anyone speaking.');

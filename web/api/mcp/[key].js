@@ -8,8 +8,13 @@ const instructions = `\
 Reads voice notes that the user transcribed on the Voicenote website. They are usually in Urdu, \
 often mixed with English, and usually come from the user's client.
 
-Transcripts are automatic and contain mistakes, and English words are often spelled in Urdu \
-script.
+How to read a transcript. People mix Urdu and English. Most notes come in two versions, A and B, \
+from two speech models that mishear different words. A is better at Urdu but misspells English \
+("sittele" is settle, "deartment" is department). B often writes English by its sound in Urdu \
+letters (سٹل is settle, آفس is office). Before translating, compare them word by word, by sound and \
+by meaning, and work out what was really said. Use what you know about the user's project: names of \
+pages, products, people and brands. Where A and B disagree and the meaning stays unclear, above all \
+for a name, number, price or date, ask instead of guessing. Don't show A and B unless asked.
 
 Always write in English, whatever language the note is in, unless the user asks for another. Give:
 1. Which note it is and when it was added, so the user can spot an old one.
@@ -42,12 +47,12 @@ function ago(time) {
 
 const SPEAKERS = { client: 'from the client', user: 'from the user', unknown: 'sender unclear' };
 
-function describeNote({ name, at, seconds, from, replyTo, picture, text }) {
+function describeNote({ name, at, seconds, from, replyTo, picture, text, second }) {
   const about = [name, SPEAKERS[from], `added ${ago(at)}`, seconds && `${Math.round(seconds)}s`];
   const lines = [`[${about.filter(Boolean).join(' | ')}]`];
   if (replyTo) lines.push(`(In reply to your message: "${replyTo}")`);
   if (picture) lines.push(`(See it with get_picture, id ${picture.id}. Caption:)`);
-  return [...lines, text].join('\n');
+  return [...lines, ...(second ? [`A: ${text}`, `B: ${second}`] : [text])].join('\n');
 }
 
 const PICTURES = ['image/jpeg', 'image/png', 'image/webp'];

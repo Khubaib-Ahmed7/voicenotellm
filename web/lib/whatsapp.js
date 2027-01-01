@@ -92,10 +92,11 @@ export function messagesIn(payload) {
 /** As JSON, so that nothing a client writes can pass for the user's own words. */
 const describe = (notes) =>
   JSON.stringify(
-    notes.map(({ name, from, text, replyTo, picture }) => ({
+    notes.map(({ name, from, text, second, replyTo, picture }) => ({
       type: name,
       from,
       text,
+      heard_by_second_model: second || undefined,
       in_reply_to_your_message: replyTo,
       picture_id: picture?.id,
     })),
@@ -127,8 +128,8 @@ async function readVoiceNote(message, { decode, transcribe }) {
   if ((await store.countThisMonth('everyone', seconds)) > SECONDS_PER_MONTH) {
     return { problem: 'I have used up this month’s free time. The website still works.' };
   }
-  const text = await transcribe(samples, deadline);
-  return text ? { text, seconds } : { problem: 'I couldn’t hear anyone speaking in that note.' };
+  const { text, second } = await transcribe(samples, deadline);
+  return text ? { text, second, seconds } : { problem: 'I couldn’t hear anyone speaking in that note.' };
 }
 
 /** Handle one message. `speech` has decode() and transcribe(); `site` is the website's address. */

@@ -19,6 +19,7 @@ const Note = z.object({
   seconds: z.number().nonnegative().max(86_400),
   at: z.number().int().positive(), // when the note was added, so edits keep their place
   text: z.string().trim().min(1).max(100_000).nullable(), // null while it is being transcribed
+  second: z.string().trim().max(100_000).optional(), // how another speech model heard it
 });
 
 export function POST(request) {

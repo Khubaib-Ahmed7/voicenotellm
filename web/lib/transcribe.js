@@ -3,33 +3,33 @@
 import { createWriteStream, existsSync, readFileSync, renameSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { OggOpusDecoder } from 'ogg-opus-decoder';
-import { MODEL_URL } from '../src/model.js';
+import { MODEL_URL, SECOND_MODEL_URL } from '../src/model.js';
 import { isSilent, SAMPLE_RATE, split } from '../src/split.js';
 
 const WASM = fileURLToPath(new URL('../src/engine/transcribe.wasm', import.meta.url));
-const MODEL_FILE = process.env.VOICENOTE_MODEL_FILE ?? join(tmpdir(), 'voicenote-model.gguf');
 
-let loading;
+const loading = new Map();
 let queue = Promise.resolve();
 
-async function load() {
-  if (!existsSync(MODEL_FILE)) {
-    const response = await fetch(MODEL_URL);
+async function load(url) {
+  const file = join(process.env.VOICENOTE_MODEL_DIR ?? tmpdir(), basename(url));
+  if (!existsSync(file)) {
+    const response = await fetch(url);
     if (!response.ok) throw new Error(`Model download failed: ${response.status}`);
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(`${MODEL_FILE}.part`));
-    renameSync(`${MODEL_FILE}.part`, MODEL_FILE);
+    await pipeline(Readable.fromWeb(response.body), createWriteStream(`${file}.part`));
+    renameSync(`${file}.part`, file);
   }
   // The engine was built as a classic script, and looks for these when it runs in Node.
   globalThis.require ??= createRequire(import.meta.url);
   globalThis.__dirname ??= import.meta.dirname;
   const { default: createTranscribe } = await import('../src/engine/transcribe.js');
   const engine = await createTranscribe({ locateFile: () => WASM, print() {}, printErr() {} });
-  engine.FS.writeFile('/model.gguf', readFileSync(MODEL_FILE));
+  engine.FS.writeFile('/model.gguf', readFileSync(file));
   const status = engine.ccall('tc_load', 'number', ['string'], ['/model.gguf']);
   engine.FS.unlink('/model.gguf');
   if (status !== 0) throw new Error(`The model did not load: ${status}`);
@@ -55,19 +55,34 @@ export async function decode(bytes) {
   return channelData[0];
 }
 
-async function transcribeNow(samples, deadline) {
-  loading ??= load();
-  const engine = await loading.catch((error) => {
-    loading = undefined;
+async function engineFor(url) {
+  if (!loading.has(url)) loading.set(url, load(url));
+  return loading.get(url).catch((error) => {
+    loading.delete(url);
     throw error;
   });
+}
+
+async function hear(url, pieces, deadline) {
+  const engine = await engineFor(url);
   const texts = [];
-  for (const piece of split(samples)) {
+  for (const piece of pieces) {
     if (Date.now() > deadline) throw new Error('Out of time');
-    if (!isSilent(piece)) texts.push(run(engine, piece));
+    texts.push(run(engine, piece));
     await new Promise(setImmediate); // the engine blocks, so let other requests through
   }
   return texts.filter(Boolean).join(' ');
+}
+
+/** How each model heard it. Without the second one, the first is still useful. */
+async function transcribeNow(samples, deadline) {
+  const pieces = split(samples).filter((piece) => !isSilent(piece));
+  const text = await hear(MODEL_URL, pieces, deadline);
+  const second = await hear(SECOND_MODEL_URL, pieces, deadline).catch((error) => {
+    console.error(error);
+    return '';
+  });
+  return { text, second };
 }
 
 /** One note at a time, because there is one processor core. */
