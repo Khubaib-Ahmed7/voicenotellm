@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import * as mcp from '../api/mcp/[key].js';
 import { DELETE, POST } from '../api/notes.js';
+import { boxOf, saveNote } from '../lib/store.js';
 
 const MINUTE = 60_000;
 const newKey = () => randomBytes(24).toString('base64url');
@@ -79,13 +80,16 @@ test('an unfinished note is reported, then replaced by its text', async () => {
   assert.doesNotMatch(await read(key), /NOT READY/);
 });
 
-test('keeps the newest 20 notes, and none older than 7 days', async () => {
+test('keeps the newest 100 notes, and none older than 7 days', async () => {
   const key = newKey();
   await send(key, 'text-expired', { at: Date.now() - 8 * 24 * 60 * MINUTE });
   assert.match(await read(key), /^No voice notes here/);
-  for (let i = 1; i <= 22; i++) await send(key, `text-${i}`, { at: Date.now() - (30 - i) * 1000 });
-  const found = (await read(key, { count: 20 })).match(/text-\w+/g);
-  assert.equal(found.length, 20);
+  for (let i = 1; i <= 102; i++) {
+    const { id, ...fields } = note(`text-${i}`, { at: Date.now() - (110 - i) * 1000 });
+    await saveNote(boxOf(key), id, fields); // directly, because sending is limited per minute
+  }
+  const found = (await read(key, { count: 100 })).match(/text-\w+/g);
+  assert.equal(found.length, 100);
   assert.equal(found[0], 'text-3');
 });
 

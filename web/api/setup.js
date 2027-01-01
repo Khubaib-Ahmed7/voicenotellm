@@ -1,9 +1,9 @@
 // The owner's setup page, protected by the owner's password.
 import { z } from 'zod';
 import { reply } from '../lib/http.js';
-import { connectMeta, SetupError } from '../lib/meta.js';
+import { connectMeta, SetupError, tokenWorks } from '../lib/meta.js';
 import { isOwner } from '../lib/owner.js';
-import { forgetWhatsApp, NotConfigured } from '../lib/store.js';
+import { forgetWhatsApp, NotConfigured, readHeard } from '../lib/store.js';
 import { settings } from '../lib/whatsapp.js';
 
 const id = z.string().trim().regex(/^\d{5,30}$/).optional();
@@ -28,9 +28,15 @@ async function asOwner(request, action) {
   }
 }
 
-/** The connected number, if there is one. Saved keys are never sent back. */
+/** The connected number and whether it works. Saved keys are never sent back. */
 export const GET = (request) =>
-  asOwner(request, async () => reply(200, { agentNumber: (await settings())?.agentNumber ?? null }));
+  asOwner(request, async () => {
+    const saved = await settings();
+    if (!saved) return reply(200, { agentNumber: null });
+    const { agentNumber, expires, token } = saved;
+    const [works, heard] = await Promise.all([tokenWorks(token), readHeard()]);
+    return reply(200, { agentNumber, expires, works, heard: Boolean(heard) });
+  });
 
 export const POST = (request) =>
   asOwner(request, async () => {

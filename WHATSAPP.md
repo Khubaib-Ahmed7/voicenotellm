@@ -11,6 +11,18 @@ Unlike the website, the audio passes through Meta and your Vercel project. It is
 The text is deleted after 7 days. Phone numbers are stored, so that the agent knows whose notes are
 whose, until the person sends `disconnect` or has not used it for 180 days.
 
+## What you can send it
+
+- **Forward** voice notes, texts and pictures from your client. Messages sent within 15 seconds of
+  each other are handled together.
+- **Type or record** your own instructions. They count as yours, not the client's, so always forward
+  client messages and never copy and paste them.
+- **Reply** to one of its messages to answer a question or correct it. Claude gets both.
+- `hold` collects everything until you send `go`. `help` shows this list, and `disconnect` stops it.
+
+When Claude reports back, it can add a reply for your client with a link that opens WhatsApp with the
+text typed in. You choose the chat and press Send.
+
 Limits, which keep it free: 3 minutes a note, 45 minutes a month for each person, and 3 hours a
 month for everyone together. Meta's replies are free up to 1,000 a month.
 
@@ -27,7 +39,8 @@ Vercel. Meta changes its pages now and then, so a button may have a slightly dif
    connects Meta to your site by itself.
 3. **Try it.** On your website, tap **Connect WhatsApp**, press Send, and forward a voice note.
 
-If nothing arrives, check that the app is set to **Live** at the top of the Meta page. Meta may ask
+`/setup` shows whether your token works and whether messages are arriving. If none arrive, set the
+app to **Live** at the top of the Meta page. Meta may ask
 for a privacy policy address: use your website's address followed by `/privacy`.
 
 The token from **API Setup** stops working within a day. `/setup` explains how to make a lasting one.
@@ -45,3 +58,6 @@ database, paste them again. If you copy this project, set your own owner passwor
 On the website, open **Let Claude start by itself** under **Connect WhatsApp** and follow the steps.
 You and every other person do this with your own Claude account, so Claude works only in that
 person's projects and uses only their plan. The token can only start that one task.
+
+Claude acts on what clients say, so leave only the Voicenote connector on that task, and consider
+protecting your `main` branch in GitHub, under **Settings > Rules**.

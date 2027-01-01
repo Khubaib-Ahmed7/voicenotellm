@@ -6,7 +6,7 @@ process.env.OWNER_PASSWORD_HASH = createHash('sha256').update('owner-password').
 const { DELETE, GET, POST } = await import('../api/setup.js');
 const connect = await import('../api/connect.js');
 const whatsapp = await import('../api/whatsapp.js');
-const { forgetWhatsApp, readWhatsApp } = await import('../lib/store.js');
+const { forgetWhatsApp, readWhatsApp, saveWhatsApp } = await import('../lib/store.js');
 
 const SITE = 'https://example.com';
 const TOKEN = 'EAAGabcdefghijklmnopqrst';
@@ -29,7 +29,7 @@ globalThis.fetch = async (address, init = {}) => {
   const fail = (message) => Response.json({ error: { message } }, { status: 400 });
   const isApp = auth === `Bearer 99|${SECRET}`;
   const isUser = auth === `Bearer ${TOKEN}`;
-  if (path === 'app') return isUser ? Response.json({ id: '99', name: 'Mine' }) : fail('bad token');
+  if (path === 'app') return isUser && !meta.expired ? Response.json({ id: '99', name: 'Mine' }) : fail('bad token');
   if (path === 'debug_token') {
     assert.equal(url.searchParams.get('input_token'), TOKEN);
     if (!isApp) return fail('bad signature');
@@ -74,14 +74,34 @@ const isOn = async () => (await (await connect.GET()).json()).ready;
 
 test('two keys are enough to connect everything', async () => {
   assert.equal(await isOn(), false);
-  assert.deepEqual(await save(), { status: 200, agentNumber: '+1 555-010-0001', expires: null });
+  assert.deepEqual(await save(), {
+    status: 200,
+    agentNumber: '15550100001',
+    expires: null,
+    works: true,
+    heard: false,
+  });
   assert.deepEqual(meta.calls, ['99/subscriptions', '777/subscribed_apps']);
   assert.equal(await isOn(), true);
 
-  assert.deepEqual(await call(GET), { status: 200, agentNumber: '15550100001' }); // no keys shown
+  const state = await call(GET); // and no keys are shown
+  assert.deepEqual(Object.keys(state), ['status', 'agentNumber', 'expires', 'works', 'heard']);
+  assert.deepEqual([state.works, state.heard], [true, false]);
   const stored = await readWhatsApp();
   assert.ok(!stored.includes(TOKEN) && !stored.includes(SECRET));
 
+  meta.expired = true;
+  assert.equal((await call(GET)).works, false);
+
+  await saveWhatsApp('unreadable'); // for example, after the database was replaced
+  const quiet = console.error;
+  console.error = () => {};
+  assert.deepEqual(await call(GET), { status: 200, agentNumber: null });
+  assert.equal(await isOn(), false);
+  console.error = quiet;
+
+  meta.expired = false;
+  await save();
   await call(DELETE);
   assert.equal(await isOn(), false);
 });
@@ -102,7 +122,7 @@ test('asks when Meta doesn’t name the account, or there are several numbers', 
   assert.equal((await save({ accountId: '77777' })).numbers.length, 2);
   meta.numbers['77777'] = ['11111', '22222'];
   const chosen = await save({ accountId: '77777', phoneId: '22222' });
-  assert.equal(chosen.agentNumber, '+1 555-010-00022222');
+  assert.equal(chosen.agentNumber, '1555010000' + '22222');
 });
 
 test('mistakes are explained, and nothing half-finished is kept', async () => {

@@ -17,21 +17,52 @@ async function ask(method, body) {
   }
 }
 
-function showNumber(agentNumber) {
+let checking;
+
+/** Shows what works and what to do next, until the first message has arrived. */
+function showState({ agentNumber, expires, works, heard }) {
+  clearTimeout(checking);
   $('connected').hidden = !agentNumber;
-  $('agent-number').textContent = agentNumber ?? '';
+  if (!agentNumber) return;
+  $('agent-number').textContent = `+${agentNumber}`;
+  const time = (at) => new Date(at).toLocaleString();
+  const checks = [
+    works
+      ? '✓ Meta accepts your token.'
+      : '✗ Your token has stopped working. Paste a new one below.',
+    works && expires && `Your token stops working on ${time(expires)}. Paste a lasting one before then.`,
+    heard
+      ? '✓ Messages are arriving.'
+      : 'Waiting for the first message. Open your website, tap Connect WhatsApp and press Send. If ' +
+        'nothing happens, set the app to Live at the top of the Meta page.',
+    'With Meta’s free test number, only the people you add under “To” can use it, 5 at most.',
+  ];
+  $('checks').replaceChildren(
+    ...checks.filter(Boolean).map((text) => {
+      const item = document.createElement('li');
+      item.textContent = text;
+      return item;
+    }),
+  );
+  $('state').textContent = works && heard ? 'WhatsApp is on' : works ? 'Almost done' : 'Not working';
+  if (works && !heard) checking = setTimeout(refresh, 5000);
+}
+
+async function refresh() {
+  const state = await ask('GET');
+  if (!state.error) showState(state);
 }
 
 $('login').onsubmit = async (event) => {
   event.preventDefault();
   password = $('password').value.trim();
-  const { error, agentNumber } = await ask('GET');
-  $('message').textContent = error ?? '';
-  if (error) return;
+  const state = await ask('GET');
+  $('message').textContent = state.error ?? '';
+  if (state.error) return;
   $('login').hidden = true;
   $('setup').hidden = false;
   $('privacy-address').textContent = `${location.origin}/privacy`;
-  showNumber(agentNumber);
+  showState(state);
 };
 
 $('keys').onsubmit = async (event) => {
@@ -61,11 +92,7 @@ $('keys').onsubmit = async (event) => {
     $('account-field').hidden = $('number-field').hidden = true;
     $('number').replaceChildren();
     $('result').textContent = '';
-    showNumber(answer.agentNumber);
-    $('expires').hidden = !answer.expires;
-    $('expires').textContent = answer.expires
-      ? `This token stops working on ${new Date(answer.expires).toLocaleString()}. Paste a lasting one before then.`
-      : '';
+    showState(answer);
     $('connected').scrollIntoView({ behavior: 'smooth' });
   }
 };
@@ -73,5 +100,5 @@ $('keys').onsubmit = async (event) => {
 $('turn-off').onclick = async () => {
   const { error } = await ask('DELETE');
   $('message').textContent = error ?? '';
-  if (!error) showNumber(null);
+  if (!error) showState({});
 };

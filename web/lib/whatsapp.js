@@ -7,6 +7,7 @@ import * as store from './store.js';
 
 const DAY = 24 * 60 * 60;
 const LONGEST_NOTE = 180; // seconds. Vercel stops the function after 300.
+const LARGEST_AUDIO = 5_000_000;
 const TIME_LIMIT = 270_000;
 const SECONDS_PER_MONTH = 180 * 60; // stays inside Vercel's free 4 hours of processor time
 const SECONDS_PER_PERSON = 45 * 60;
@@ -15,7 +16,12 @@ const QUIET = Number(process.env.VOICENOTE_QUIET_MS ?? 15_000);
 /** What the owner saved on the setup page, or null. */
 export async function settings() {
   const saved = await store.readWhatsApp();
-  return saved && decrypt(saved);
+  try {
+    return saved && decrypt(saved);
+  } catch {
+    console.error('The saved WhatsApp keys can’t be read. Paste them again on /setup.');
+    return null;
+  }
 }
 
 /** Opens WhatsApp with the connecting message already typed. */
@@ -34,7 +40,9 @@ async function authorization() {
   return { Authorization: `Bearer ${token}` };
 }
 
-export async function sendTo({ phone, phoneId }, text) {
+/** Sends a message. If it belongs to a box, a reply to it will be understood. */
+export async function sendTo({ phone, phoneId, box }, text) {
+  const body = text.slice(0, 4096);
   const response = await fetch(`${GRAPH}/${phoneId}/messages`, {
     method: 'POST',
     headers: { ...(await authorization()), 'Content-Type': 'application/json' },
@@ -42,39 +50,78 @@ export async function sendTo({ phone, phoneId }, text) {
       messaging_product: 'whatsapp',
       to: phone,
       type: 'text',
-      text: { body: text.slice(0, 4096) },
+      text: { body },
     }),
   });
-  if (!response.ok) console.error('WhatsApp reply failed', response.status, await response.text());
-  return response.ok;
+  if (!response.ok) {
+    console.error('WhatsApp reply failed', response.status, await response.text());
+    return false;
+  }
+  const id = (await response.json()).messages?.[0]?.id;
+  if (id && box) await store.saveSent(id, box, body);
+  return true;
 }
 
-async function download(mediaId) {
+/** A reply for the client, with a link that opens WhatsApp with it already typed. */
+export function clientReply(text) {
+  const link = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  return link.length < 3000 ? `${text}\n\nTap to send it to your client:\n${link}` : text;
+}
+
+export async function download(mediaId, largest) {
   const headers = await authorization();
   const media = await fetch(`${GRAPH}/${mediaId}`, { headers });
   if (!media.ok) throw new Error(`Media lookup failed: ${media.status}`);
-  const file = await fetch((await media.json()).url, { headers });
+  const { url, mime_type: type, file_size: size } = await media.json();
+  if (size > largest) throw new Error(`Too large: ${size}`);
+  const file = await fetch(url, { headers });
   if (!file.ok) throw new Error(`Media download failed: ${file.status}`);
-  return new Uint8Array(await file.arrayBuffer());
+  return { bytes: new Uint8Array(await file.arrayBuffer()), type };
 }
 
 export function messagesIn(payload) {
   const values = (payload.entry ?? []).flatMap((e) => e.changes ?? []).map((c) => c.value ?? {});
+  for (const { status, errors } of values.flatMap(({ statuses = [] }) => statuses)) {
+    if (status === 'failed') console.error('WhatsApp could not deliver a reply', errors);
+  }
   return values.flatMap(({ messages = [], metadata }) =>
     messages.map((message) => ({ ...message, phoneId: metadata.phone_number_id })),
   );
 }
 
-const describe = (notes) => notes.map((n) => `[${n.name}]\n${n.text}`).join('\n\n');
+/** As JSON, so that nothing a client writes can pass for the user's own words. */
+const describe = (notes) =>
+  JSON.stringify(
+    notes.map(({ name, from, text, replyTo, picture }) => ({
+      type: name,
+      from,
+      text,
+      in_reply_to_your_message: replyTo,
+      picture_id: picture?.id,
+    })),
+    null,
+    1,
+  );
 
-async function readVoiceNote(message, box, { decode, transcribe }) {
+const HELP = `Forward me voice notes, texts and pictures from your client.
+
+Always forward, never copy and paste: what you type or say yourself is taken as your own instruction.
+Reply to one of my messages to answer it or correct it.
+hold: collect everything, and wait
+go: start on what was collected
+disconnect: stop`;
+
+async function readVoiceNote(message, { decode, transcribe }) {
   const deadline = Date.now() + TIME_LIMIT;
-  const samples = await decode(await download(message.audio.id));
+  if (!message.audio.mime_type?.startsWith('audio/ogg')) {
+    return { problem: 'I can read WhatsApp voice notes only. Use the website for other sound files.' };
+  }
+  const samples = await decode((await download(message.audio.id, LARGEST_AUDIO)).bytes);
   const seconds = Math.ceil(samples.length / 16_000);
   if (seconds > LONGEST_NOTE) {
     return { problem: 'That note is over 3 minutes, which is too long for me. Use the website for it.' };
   }
-  if ((await store.countThisMonth(box, seconds)) > SECONDS_PER_PERSON) {
+  if ((await store.countThisMonth(message.from, seconds)) > SECONDS_PER_PERSON) {
     return { problem: 'You have used your 45 free minutes this month. The website has no limit.' };
   }
   if ((await store.countThisMonth('everyone', seconds)) > SECONDS_PER_MONTH) {
@@ -86,6 +133,11 @@ async function readVoiceNote(message, box, { decode, transcribe }) {
 
 /** Handle one message. `speech` has decode() and transcribe(); `site` is the website's address. */
 export async function handleMessage(message, speech, site) {
+  // People with a WhatsApp username can hide their number. Without it, notes can't be kept apart.
+  if (!message.from) {
+    console.error('Ignored a message without a phone number');
+    return;
+  }
   // WhatsApp sometimes delivers a message twice.
   if (!(await store.claim(`message:${message.id}`, 8 * DAY))) return;
   const sender = { phone: message.from, phoneId: message.phoneId };
@@ -94,12 +146,11 @@ export async function handleMessage(message, speech, site) {
   const code = words.match(/^connect ([A-Z0-9]{10})$/i)?.[1].toUpperCase();
   if (code) {
     const guesses = await store.countThisMonth(`codes:${sender.phone}`, 1);
-    const connected = guesses <= 50 && (await store.connect(sender.phone, code));
+    const connected = guesses <= 50 && (await store.connect(sender, code));
     await sendTo(
       sender,
       connected
-        ? 'Connected. Forward me a voice note or a text, then type "read" in Claude. ' +
-            'Send "disconnect" to stop.'
+        ? `Connected.\n\n${HELP}`
         : `That code has expired. Get a new one at ${site}`,
     );
     return;
@@ -114,28 +165,56 @@ export async function handleMessage(message, speech, site) {
     return;
   }
   const { box } = connection;
-  if (/^disconnect$/i.test(words)) {
-    await Promise.all([store.disconnect(box), store.forgetClaude(box)]);
+  sender.box = box;
+  const isForwarded = message.context?.forwarded || message.context?.frequently_forwarded;
+  const command = !isForwarded && !message.context?.id && words.toLowerCase();
+
+  if (command === 'disconnect') {
+    await Promise.all([store.disconnect(box), store.forgetClaude(box), store.release(box)]);
     await sendTo(sender, 'Disconnected. Your sent notes are deleted within 7 days.');
     return;
   }
-
-  await store.touchConnection({ ...sender, box, at: Date.now() });
-  await readMessage(message, sender, box, speech);
+  await store.touchConnection({ ...sender, at: Date.now() });
+  if (command === 'help') {
+    await sendTo(sender, HELP);
+  } else if (command === 'hold') {
+    await store.hold(box);
+    await sendTo(sender, 'OK. I’ll collect everything until you send "go".');
+  } else if (command === 'go') {
+    await store.release(box);
+    if (!(await finishBatch(sender, box))) await sendTo(sender, 'Nothing is waiting.');
+  } else {
+    await readMessage(message, sender, box, speech, isForwarded);
+  }
 }
 
-async function readMessage(message, sender, box, speech) {
+/** Forwarded means the client. A sound file that isn't a recording could be anyone's. */
+function whoSaid(message, isForwarded) {
+  if (isForwarded) return 'client';
+  return message.type === 'text' || message.audio?.voice ? 'user' : 'unknown';
+}
+
+async function readMessage(message, sender, box, speech, isForwarded) {
   const id = createHash('sha256').update(message.id).digest('hex').slice(0, 32);
   const at = Date.now();
-
-  if (message.type === 'text') {
-    const note = { name: 'WhatsApp text', seconds: 0, at, text: message.text.body };
+  const replyTo = message.context?.id && (await store.readSent(message.context.id, box));
+  const about = { seconds: 0, at, from: whoSaid(message, isForwarded), ...(replyTo && { replyTo }) };
+  const keep = async (note) => {
     await store.saveNote(box, id, note);
     await store.addToBatch(box, note);
+  };
+
+  if (message.type === 'text') {
+    await keep({ ...about, name: 'WhatsApp text', text: message.text.body });
+  } else if (message.type === 'image') {
+    // Only Meta's reference is kept. The picture is fetched when Claude asks to see it.
+    const picture = { id: id.slice(0, 8), media: message.image.id };
+    const text = message.image.caption ?? '(no caption)';
+    await keep({ ...about, name: 'WhatsApp picture', text, picture });
   } else if (message.type === 'audio') {
-    const note = { name: 'WhatsApp voice note', seconds: 0, at };
+    const note = { ...about, name: 'WhatsApp voice note' };
     await store.saveNote(box, id, { ...note, text: null, until: at + 300_000 });
-    const { problem, ...result } = await readVoiceNote(message, box, speech).catch((error) => {
+    const { problem, ...result } = await readVoiceNote(message, speech).catch((error) => {
       console.error(error);
       return { problem: 'That didn’t work. Please forward the note again.' };
     });
@@ -143,18 +222,23 @@ async function readMessage(message, sender, box, speech) {
       await store.removeNotes(box, [id]);
       await sendTo(sender, problem);
     } else {
-      await store.saveNote(box, id, { ...note, ...result });
-      await store.addToBatch(box, { ...note, ...result });
+      await keep({ ...note, ...result });
     }
+  } else if (message.type !== 'reaction') {
+    await sendTo(sender, 'I can read voice notes, texts and pictures only.');
+    return;
   } else {
-    await sendTo(sender, 'I can read voice notes and text messages only.');
     return;
   }
   await finishBatch(sender, box);
 }
 
-/** Messages forwarded together go to Claude together, once all of them are ready. */
+/**
+ * Messages forwarded together go to Claude together, once all of them are ready. Returns false if
+ * there was nothing to do.
+ */
 async function finishBatch(sender, box) {
+  if (await store.isHeld(box)) return true;
   for (;;) {
     const connection = await store.connectionOf(sender.phone);
     const wait = (connection?.at ?? 0) + QUIET - Date.now();
@@ -162,10 +246,10 @@ async function finishBatch(sender, box) {
     await new Promise((resolve) => setTimeout(resolve, wait));
   }
   const waiting = (await store.readNotes(box)).some((n) => n.text === null && n.until > Date.now());
-  if (waiting) return; // whichever note finishes last carries on from here
+  if (waiting) return true; // whichever note finishes last carries on from here
 
   const notes = (await store.takeBatch(box)).sort((a, b) => a.at - b.at);
-  if (!notes.length) return;
+  if (!notes.length) return false;
   let next = 'Ready. Type "read" in Claude.';
   try {
     const session = await claude.start(box, describe(notes));
@@ -178,4 +262,5 @@ async function finishBatch(sender, box) {
   }
   const heard = notes.filter((n) => n.seconds).map((n) => n.text).join('\n\n');
   await sendTo(sender, heard ? `${next}\n\nWhat I heard:\n${heard}` : next);
+  return true;
 }

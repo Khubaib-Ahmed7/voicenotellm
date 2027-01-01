@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { beforeEach, test } from 'node:test';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import * as claude from '../api/claude.js';
 import * as connect from '../api/connect.js';
 import * as mcp from '../api/mcp/[key].js';
@@ -26,6 +27,7 @@ const SETTINGS = {
 const FIRE = 'https://api.anthropic.com/v1/claude_code/routines/trig_owner1/fire';
 const TOKEN = 'sk-ant-oat01-abcdefghij';
 
+let mediaType = 'image/jpeg';
 let replies, started, startedBy, claudeWorks;
 beforeEach(async () => {
   [replies, started, claudeWorks] = [[], [], true];
@@ -52,6 +54,21 @@ async function link(key, phone) {
   await say(phone, url.searchParams.get('text'));
   return url.searchParams.get('text');
 }
+
+/** Connects to the MCP server the way Claude does. */
+async function asClaude(key, action) {
+  const transport = new StreamableHTTPClientTransport(new URL(`${SITE}/api/mcp/${key}`), {
+    fetch: (url, init) => {
+      const request = new Request(url, init);
+      return mcp[request.method](request);
+    },
+  });
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(transport);
+  const result = await action(client);
+  await client.close();
+  return result;
+}
 const say = (from, body) => handleMessage({ ...words(body), from }, speech(''), SITE);
 const hear = (message, heard) => handleMessage(message, heard, SITE);
 
@@ -71,9 +88,9 @@ globalThis.fetch = async (url, init = {}) => {
       const body = JSON.parse(init.body);
       replies.push(body.text.body);
       replies.to = body.to;
-      return Response.json({});
+      return Response.json({ messages: [{ id: `sent-${body.text.body}`.slice(0, 40) }] });
     }
-    return Response.json({ url: 'https://lookaside.fbsbx.com/file' });
+    return Response.json({ url: 'https://lookaside.fbsbx.com/file', mime_type: mediaType });
   }
   if (url === 'https://lookaside.fbsbx.com/file') return new Response('audio');
   return realFetch(url, init); // the database, when one is configured
@@ -87,12 +104,14 @@ const speech = (text, { seconds = 5, delay = 0 } = {}) => ({
     return text;
   },
 });
-const voice = () => ({ id: randomUUID(), type: 'audio', audio: { id: '1' }, from: OWNER, phoneId: '55' });
+const voice = () => ({ id: randomUUID(), type: 'audio', audio: { id: '1', voice: true, mime_type: 'audio/ogg; codecs=opus' }, from: OWNER, phoneId: '55', context: { forwarded: true } });
 const words = (body) => ({ id: randomUUID(), type: 'text', text: { body }, from: OWNER, phoneId: '55' });
 
 test('a forwarded note starts Claude and reports back', async () => {
   await hear(voice(), speech('ہوم پیج کا banner'));
-  assert.deepEqual(started, ['[WhatsApp voice note]\nہوم پیج کا banner']);
+  assert.deepEqual(JSON.parse(started[0]), [
+    { type: 'WhatsApp voice note', from: 'client', text: 'ہوم پیج کا banner' },
+  ]);
   assert.match(replies.join(), /^Claude is working on it: https:\S+\n\nWhat I heard:\nہوم پیج/);
   assert.equal((await readNotes(BOX))[0].text, 'ہوم پیج کا banner');
 });
@@ -101,7 +120,14 @@ test('messages forwarded together start Claude once, in order', async () => {
   const slow = hear(voice(), speech('first', { delay: 700 }));
   await new Promise((resolve) => setTimeout(resolve, 20));
   await Promise.all([slow, hear(words('second'), speech())]);
-  assert.deepEqual(started, ['[WhatsApp voice note]\nfirst\n\n[WhatsApp text]\nsecond']);
+  assert.equal(started.length, 1);
+  assert.deepEqual(
+    JSON.parse(started[0]).map(({ from, text }) => [from, text]),
+    [
+      ['client', 'first'],
+      ['user', 'second'],
+    ],
+  );
   assert.equal(replies.length, 1);
 });
 
@@ -200,31 +226,90 @@ test('disconnecting, or retiring the link, stops it', async () => {
 });
 
 test('one person cannot use up everyone’s time', async () => {
-  const key = newKey();
-  await link(key, FRIEND);
   for (let i = 0; i < 16; i++) {
+    if (i % 5 === 0) await link(newKey(), FRIEND); // a new link doesn't give more time
     await hear({ ...voice(), from: FRIEND }, speech('', { seconds: 180 }));
   }
   assert.match(replies.pop(), /45 free minutes/);
 });
 
 test('Claude can message only the person it works for', async () => {
-  const tools = async (key) => {
-    const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
-    const response = await mcp.POST(
-      new Request(`${SITE}/api/mcp/${key}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-        },
-      }),
-    );
-    return (await response.text()).includes('send_whatsapp_to_me');
-  };
-  assert.equal(await tools(KEY), true);
-  assert.equal(await tools(newKey()), false);
+  const names = async (key) => (await asClaude(key, (c) => c.listTools())).tools.map((t) => t.name);
+  assert.deepEqual(await names(KEY), ['get_voice_notes', 'get_picture', 'send_whatsapp_to_me']);
+  assert.deepEqual(await names(newKey()), ['get_voice_notes']);
+});
+
+test('replying to Claude’s question carries the question with it', async () => {
+  const text = 'Branch claude/price: is it 4,500 or 45,000?';
+  await asClaude(KEY, (c) => c.callTool({ name: 'send_whatsapp_to_me', arguments: { text } }));
+  await hear({ ...words('45,000'), context: { id: `sent-${text}`.slice(0, 40) } }, speech(''));
+  assert.deepEqual(JSON.parse(started[0]), [
+    { type: 'WhatsApp text', from: 'user', text: '45,000', in_reply_to_your_message: text },
+  ]);
+  // Someone else's message id means nothing in this box.
+  const key = newKey();
+  await link(key, FRIEND);
+  await hear(
+    { ...words('hm'), from: FRIEND, context: { id: `sent-${text}`.slice(0, 40) } },
+    speech(''),
+  );
+  assert.equal((await readNotes(boxOf(key)))[0].replyTo, undefined);
+});
+
+test('a reply for the client comes with a link that sends it', async () => {
+  const args = { text: 'Done.', client_reply: 'جی، ہو گیا' };
+  await asClaude(KEY, (c) => c.callTool({ name: 'send_whatsapp_to_me', arguments: args }));
+  assert.equal(replies[0], 'Done.');
+  const [reply, url] = replies[1].split(/\n\n.*\n/);
+  assert.equal(reply, 'جی، ہو گیا');
+  assert.equal(new URL(url).searchParams.get('text'), 'جی، ہو گیا');
+});
+
+test('pictures reach Claude, but only from the person’s own notes', async () => {
+  const image = { ...voice(), type: 'image', image: { id: '9', caption: 'yeh wala button' } };
+  await hear(image, speech(''));
+  const { picture_id: id, text } = JSON.parse(started[0])[0];
+  assert.equal(text, 'yeh wala button');
+  const see = (key) =>
+    asClaude(key, (c) => c.callTool({ name: 'get_picture', arguments: { id } }));
+  const { content } = await see(KEY);
+  assert.deepEqual(content, [{ type: 'image', data: btoa('audio'), mimeType: 'image/jpeg' }]);
+  const key = newKey();
+  await link(key, FRIEND);
+  assert.match((await see(key)).content[0].text, /no picture/);
+  mediaType = 'image/svg+xml';
+  assert.match((await see(KEY)).content[0].text, /can’t be shown/);
+  mediaType = 'image/jpeg';
+});
+
+test('hold collects, go starts once, and a client cannot give commands', async () => {
+  await say(OWNER, 'Hold');
+  await hear(voice(), speech('one'));
+  await hear({ ...words('go'), context: { forwarded: true } }, speech(''));
+  assert.equal(started.length, 0);
+  await say(OWNER, 'go');
+  assert.deepEqual(JSON.parse(started[0]).map((n) => n.text), ['one', 'go']);
+  await say(OWNER, 'go');
+  assert.equal(started.length, 1);
+  assert.match(replies.pop(), /Nothing is waiting/);
+});
+
+test('people without a visible number are never mixed up', async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  await hear({ ...voice(), from: undefined }, speech('private'));
+  console.error = quiet;
+  assert.deepEqual([replies.length, started.length, await readNotes(BOX)], [0, 0, []]);
+});
+
+test('other sound files get useful advice', async () => {
+  await hear({ ...voice(), audio: { id: '1', mime_type: 'audio/mpeg' } }, speech('x'));
+  assert.match(replies[0], /voice notes only/);
+});
+
+test('reactions are ignored', async () => {
+  await hear({ ...words(''), type: 'reaction' }, speech(''));
+  assert.deepEqual([replies.length, started.length], [0, 0]);
 });
 
 test('only calls signed by Meta are accepted', async () => {

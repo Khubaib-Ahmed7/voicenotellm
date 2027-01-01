@@ -25,7 +25,7 @@ const explain = (advice) => (error) => {
 };
 
 /**
- * Returns { agentNumber, expires } when connected, { needAccount: true } if Meta doesn't say which
+ * Returns the new status when connected, { needAccount: true } if Meta doesn't say which
  * WhatsApp account to use, or { numbers } if there are several to choose from.
  */
 export async function connectMeta({ token, appSecret, accountId, phoneId }, site) {
@@ -64,7 +64,9 @@ export async function connectMeta({ token, appSecret, accountId, phoneId }, site
   const before = await store.readWhatsApp();
   const verifyToken = randomBytes(24).toString('base64url');
   const agentNumber = chosen.number.replace(/\D/g, '');
-  await store.saveWhatsApp(encrypt({ token, appSecret, verifyToken, agentNumber }));
+  const expires = data.expires_at ? data.expires_at * 1000 : null;
+  await store.saveWhatsApp(encrypt({ token, appSecret, verifyToken, agentNumber, expires }));
+  await store.forgetHeard();
   try {
     await graph(`${app.id}/subscriptions`, appToken, {
       object: 'whatsapp_business_account',
@@ -78,5 +80,12 @@ export async function connectMeta({ token, appSecret, accountId, phoneId }, site
     else await store.forgetWhatsApp();
     throw error;
   }
-  return { agentNumber: chosen.number, expires: data.expires_at ? data.expires_at * 1000 : null };
+  return { agentNumber, expires, works: true, heard: false };
 }
+
+/** Whether Meta still accepts the saved token. */
+export const tokenWorks = (token) =>
+  graph('app', token).then(
+    () => true,
+    (error) => !(error instanceof SetupError), // no answer from Meta says nothing about the token
+  );

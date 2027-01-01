@@ -2,7 +2,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { Redis } from '@upstash/redis';
 
-export const MAX_NOTES = 20;
+export const MAX_NOTES = 100;
 const KEEP_SECONDS = 7 * 24 * 60 * 60;
 const SENDS_PER_MINUTE = 60;
 
@@ -104,6 +104,11 @@ export const saveWhatsApp = (settings) => put(`${WA}:settings`, settings);
 export const readWhatsApp = () => get(`${WA}:settings`);
 export const forgetWhatsApp = () => remove(`${WA}:settings`);
 
+// When Meta last delivered a message here, which shows the owner that the setup works.
+export const saveHeard = () => put(`${WA}:heard`, Date.now());
+export const readHeard = () => get(`${WA}:heard`);
+export const forgetHeard = () => remove(`${WA}:heard`);
+
 /** True only for the first caller with this name. */
 export async function claim(what, seconds) {
   const db = database();
@@ -120,13 +125,13 @@ export async function createCode(box) {
   return code;
 }
 
-export async function connect(phone, code) {
+export async function connect({ phone, phoneId }, code) {
   const name = `${WA}:code:${code}`;
   const box = await get(name);
   if (!box) return null;
   await disconnect(box);
   await remove(name);
-  await touchConnection({ phone, box });
+  await touchConnection({ phone, phoneId, box, at: Date.now() });
   return box;
 }
 
@@ -156,10 +161,23 @@ export const readClaude = (box) => get(`${WA}:claude:${box}`);
 
 export const forgetClaude = (box) => remove(`${WA}:claude:${box}`);
 
+// While a box is on hold, its messages are collected and Claude is not started.
+export const hold = (box) => put(`${WA}:hold:${box}`, 1, KEEP_SECONDS);
+export const release = (box) => remove(`${WA}:hold:${box}`);
+export const isHeld = async (box) => Boolean(await get(`${WA}:hold:${box}`));
+
+/** Remembers what the agent said, so that a reply to it makes sense later. */
+export const saveSent = (id, box, text) => put(`${WA}:sent:${id}`, { box, text }, KEEP_SECONDS);
+
+export async function readSent(id, box) {
+  const sent = await get(`${WA}:sent:${id}`);
+  return sent?.box === box ? sent.text : null;
+}
+
 export async function addToBatch(box, note) {
   const db = database();
   const name = `${WA}:batch:${box}`;
-  if (db) await db.multi().rpush(name, note).expire(name, DAY).exec();
+  if (db) await db.multi().rpush(name, note).expire(name, KEEP_SECONDS).exec();
   else memory.set(name, [...(memory.get(name) ?? []), note]);
 }
 
