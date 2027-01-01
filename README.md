@@ -51,7 +51,7 @@ Transcripts contain mistakes. Check names, numbers, prices and dates with your c
 [`web/`](web) is a website that does the same job without installing anything. Whisper runs in the
 visitor's browser, so audio is not uploaded. Each visitor gets a private link to add to Claude as a
 custom connector, which reads only the transcripts sent from their
-browser. Sending is automatic unless they turn it off.
+browser.
 
 To deploy it free on [Vercel](https://vercel.com/new):
 

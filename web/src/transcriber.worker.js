@@ -34,11 +34,11 @@ function load(cpuOnly) {
 }
 
 // The page sends one note at a time, and replaces this worker if anything fails.
-onmessage = async ({ data: { audio, language, cpuOnly } }) => {
+onmessage = async ({ data: { audio, cpuOnly } }) => {
   try {
     const transcribe = await load(cpuOnly);
     const run = async (piece, strict) => {
-      const options = { language, task: 'transcribe' };
+      const options = { language: 'ur', task: 'transcribe' };
       if (strict) options.no_repeat_ngram_size = 6;
       return (await transcribe(piece, options)).text;
     };

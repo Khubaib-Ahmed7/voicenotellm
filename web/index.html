@@ -12,106 +12,56 @@
     <script type="module" src="/src/main.js"></script>
   </head>
   <body>
-    <header class="top">
-      <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28" />Voicenote</a>
-      <a href="#connect">Connect Claude</a>
-    </header>
-
     <main>
-      <section class="intro">
-        <h1>Urdu voice notes, typed out for Claude</h1>
-        <p>Free. The audio never leaves your device.</p>
-      </section>
+      <h1><img src="/icon.svg" alt="" width="36" height="36" />Voicenote</h1>
+      <p class="intro">Upload an Urdu voice note. Then type <b>read</b> in Claude.</p>
 
-      <section class="tool" aria-label="Transcribe a voice note">
-        <label class="drop" id="drop">
-          <input type="file" id="file" accept="audio/*,.ogg,.opus,.oga,.m4a" multiple />
-          <strong>Paste the voice note here</strong>
-          <span>Press Ctrl+V or ⌘V, drop the file, or <u>choose it</u></span>
-          <p lang="ur" dir="rtl">وائس نوٹ یہاں پیسٹ کریں</p>
-        </label>
-        <div class="options">
-          <label for="language">They’re speaking</label>
-          <select id="language">
-            <option value="ur">Urdu, or Urdu mixed with English</option>
-            <option value="hi">Hindi</option>
-            <option value="pa">Punjabi</option>
-            <option value="en">English</option>
-          </select>
-        </div>
-        <label class="auto">
-          <input type="checkbox" id="auto-send" checked />
-          <span>Send the text to Claude as soon as it’s ready (kept for up to 7 days)</span>
-        </label>
-        <p class="hint">
-          Your first note takes longer: the browser has to download a 760 MB speech model. Use Chrome or Edge on a computer if you can.
-        </p>
-        <p id="open" hidden>
-          <a href="https://claude.ai/new?q=Read%20my%20voice%20note" target="_blank" rel="noopener"
-            >Open Claude</a
-          >
-          <span>No need to wait here. Claude gives a note up to 40 seconds to arrive.</span>
-        </p>
-        <p id="paste-help" role="alert" hidden>
-          There was no voice note in that paste. Save the note from WhatsApp to your computer, then drop the file here.
-        </p>
-        <div class="status" id="status" role="status" hidden>
-          <span id="status-text"></span>
-          <progress id="progress" max="1"></progress>
-        </div>
-      </section>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="audio/*,.ogg,.opus,.oga,.m4a" multiple />
+        <strong>Upload voice note</strong>
+        <span>or drop or paste it here</span>
+      </label>
+      <p class="hint">
+        The audio stays on your device. The text is sent to your Claude link and deleted after 7
+        days. The first note is slow, because a 760 MB speech model is downloaded once.
+      </p>
+      <p id="paste-help" role="alert" hidden>
+        That wasn’t a voice note. Save it from WhatsApp to your computer, then upload it.
+      </p>
+      <div class="status" id="status" role="status" hidden>
+        <span id="status-text"></span>
+        <progress id="progress" max="1"></progress>
+      </div>
 
-      <section class="notes" id="notes" aria-label="Your transcripts"></section>
+      <section class="notes" id="notes" aria-label="Your voice notes"></section>
 
       <section class="connect" id="connect">
-        <h2>Connect Claude</h2>
-        <p>You only do this once.</p>
+        <h2>Connect Claude once</h2>
         <div class="link">
-          <input id="link" readonly aria-label="Your private connector link" />
+          <input id="link" readonly aria-label="Your private link" />
           <button type="button" id="copy-link">Copy link</button>
         </div>
-        <ol>
-          <li>Copy your link.</li>
-          <li>In Claude, go to <b>Settings</b>, then <b>Connectors</b>, then <b>Add custom connector</b>. Paste the link and save.</li>
-          <li>In any chat, type <b>read</b>. If Claude asks for permission, pick <b>Always allow</b>.</li>
-        </ol>
+        <p>
+          In Claude, open <b>Settings</b>, <b>Connectors</b>, <b>Add custom connector</b>, and paste
+          it. Keep it private: anyone with this link can read your notes.
+        </p>
         <details>
-          <summary>I already have a link</summary>
-          <p>Paste the link you gave Claude. Notes from this browser will go there too.</p>
+          <summary>More options</summary>
+          <p>Already connected from another browser? Paste that link here:</p>
           <form class="link" id="old-link-form">
             <input id="old-link" aria-label="Your existing link" autocomplete="off" required />
             <button>Use this link</button>
           </form>
-        </details>
-        <details>
-          <summary>I use Claude Code</summary>
-          <p>Run this once:</p>
+          <p>For Claude Code, run this once:</p>
           <code id="command"></code>
+          <div class="manage">
+            <button type="button" class="quiet" id="delete-notes">Delete sent notes</button>
+            <button type="button" class="quiet" id="new-link">Delete notes and change link</button>
+          </div>
         </details>
-        <details>
-          <summary>I have a Mac and want to skip this page</summary>
-          <p>
-            Install the
-            <a href="https://github.com/Khubaib-Ahmed7/voicenotellm#readme">Mac tool</a>, then leave
-            this running. Every WhatsApp voice note you save to Downloads is sent by itself.
-          </p>
-          <code id="watch-command"></code>
-        </details>
-        <p class="hint">
-          Keep the link private. Anyone who has it can read the notes you’ve sent. It belongs to this browser, so come back in the same one.
-        </p>
-        <div class="manage">
-          <button type="button" class="quiet" id="delete-notes">Delete everything I’ve sent</button>
-          <button type="button" class="quiet" id="new-link">Delete everything and change my link</button>
-          <span id="manage-status" role="status"></span>
-        </div>
+        <span id="manage-status" role="status"></span>
       </section>
     </main>
-
-    <footer>
-      <p>It does mishear things. Check names, amounts and dates against the recording.</p>
-      <p lang="ur" dir="rtl">نام، رقم اور تاریخ ایک بار سن کر ملا لیں</p>
-    </footer>
 
     <template id="note-template">
       <article class="note">
@@ -123,8 +73,9 @@
         <button type="button" class="retry" hidden>Try again</button>
         <textarea aria-label="Transcript" dir="auto" hidden></textarea>
         <div class="actions" hidden>
-          <button type="button" class="copy">Copy</button>
-          <button type="button" class="send">Send to Claude</button>
+          <a class="open" href="https://claude.ai/new?q=Read%20my%20voice%20note" target="_blank" rel="noopener">Open Claude</a>
+          <button type="button" class="copy">Copy text</button>
+          <button type="button" class="send" hidden>Send again</button>
           <span class="result" role="status"></span>
         </div>
       </article>

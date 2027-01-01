@@ -1,4 +1,4 @@
-import '@fontsource-variable/libre-franklin';
+import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource/noto-nastaliq-urdu/arabic-400.css';
 import './style.css';
 import { decode, SAMPLE_RATE, waveform } from './audio.js';
@@ -6,8 +6,6 @@ import { isSilent } from './recognise.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'voicenote-key';
-const LANGUAGE = 'voicenote-language';
-const AUTO_SEND = 'voicenote-auto-send';
 const TITLE = document.title;
 
 // --- Transcribing, one note at a time ---
@@ -42,7 +40,7 @@ function transcribeNext() {
   current = queue.shift();
   if (!worker) startWorker();
   if (!device) showStatus('Getting ready…');
-  worker.postMessage({ audio: current.audio, language: current.language, cpuOnly });
+  worker.postMessage({ audio: current.audio, cpuOnly });
 }
 
 function onWorkerMessage({ data }) {
@@ -148,12 +146,11 @@ function createNote(name) {
 
   const fit = () => {
     textarea.style.height = 'auto';
-    textarea.style.height = `${textarea.scrollHeight}px`;
+    textarea.style.height = `${textarea.scrollHeight + 2}px`;
   };
   const upload = (text) => callApi('POST', { id, at, name: name.slice(0, 200), seconds, text });
 
   const note = {
-    language: $('language').value,
     audio: null,
     retried: false,
     sending: false,
@@ -177,9 +174,7 @@ function createNote(name) {
 
     /** Lets Claude say that a note is on its way, instead of reading an older one. */
     announce() {
-      if (!$('auto-send').checked) return;
       note.announced = true;
-      $('open').hidden = false;
       sends = sends.then(() => upload(null));
     },
 
@@ -200,8 +195,7 @@ function createNote(name) {
       textarea.hidden = find('.actions').hidden = false;
       fit();
       document.fonts.ready.then(fit);
-      if ($('auto-send').checked) note.send();
-      else note.withdraw();
+      note.send();
     },
 
     fail() {
@@ -222,7 +216,7 @@ function createNote(name) {
       note.sent ||= !error;
       if (!error) note.announced = false;
       find('.send').disabled = false;
-      find('.send').textContent = error ? 'Try sending again' : 'Send again';
+      find('.send').hidden = !error;
       find('.result').textContent = error ?? 'Sent. Now type “read” in Claude.';
       showTitle();
     },
@@ -268,18 +262,13 @@ addEventListener('pagehide', () => {
   }
 });
 
-/** Runs right to left like the text, and is drawn to scale: a full line is a minute. */
 function drawWave(svg, samples) {
-  const seconds = samples.length / SAMPLE_RATE;
-  const count = Math.min(120, Math.max(8, Math.round(seconds * 2)));
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  const bars = waveform(samples, count).map((level, i) => {
+  const bars = waveform(samples, 60).map((level, i) => {
     const height = Math.max(1, level * 18);
-    return `M${(count - 1 - i) * 4 + 2} ${20 - height}V${20 + height}`;
+    return `M${i * 4 + 2} ${20 - height}V${20 + height}`;
   });
   path.setAttribute('d', bars.join(''));
-  svg.setAttribute('viewBox', `0 0 ${count * 4} 40`);
-  svg.style.width = `${Math.min(100, (seconds / 60) * 100)}%`;
   svg.replaceChildren(path);
 }
 
@@ -314,7 +303,6 @@ function showLink() {
   const link = `${location.origin}/api/mcp/${key}`;
   $('link').value = link;
   $('command').textContent = `claude mcp add --scope user --transport http voicenote ${link}`;
-  $('watch-command').textContent = `voicenote-mcp watch ${link}`;
 }
 
 /** Returns an error message, or null when it worked. Tries 3 times if the site can't be reached. */
@@ -380,13 +368,7 @@ $('file').onchange = (event) => {
   addFiles(event.target.files);
   event.target.value = '';
 };
-$('language').value = localStorage.getItem(LANGUAGE) ?? 'ur';
-$('language').onchange = () => localStorage.setItem(LANGUAGE, $('language').value);
 
-$('auto-send').checked = localStorage.getItem(AUTO_SEND) !== 'off';
-$('auto-send').onchange = () => {
-  localStorage.setItem(AUTO_SEND, $('auto-send').checked ? 'on' : 'off');
-};
 
 addEventListener('paste', (event) => {
   const { files } = event.clipboardData;
