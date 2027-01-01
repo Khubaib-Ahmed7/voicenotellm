@@ -225,7 +225,8 @@ h1 {
 }
 
 .open,
-#copy-link {
+#copy-link,
+#connect-whatsapp {
   border-color: var(--green);
   background: var(--green);
   color: var(--on-green);

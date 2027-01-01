@@ -312,7 +312,7 @@ $('new-link').onclick = async () => {
   const oldKey = key;
   key = newKey();
   showLink();
-  const error = await callApi('DELETE', undefined, '', oldKey);
+  const error = await callApi('DELETE', undefined, '?retire', oldKey);
   if (error) useKey(oldKey);
   $('manage-status').textContent = error ?? 'Your link has changed. Put the new one in Claude.';
 };
@@ -331,6 +331,28 @@ $('old-link-form').onsubmit = (event) => {
   $('manage-status').textContent = found
     ? 'Done. This browser now uses that link.'
     : 'That isn’t a Voicenote link. Copy the whole thing and try again.';
+};
+
+// --- WhatsApp ---
+
+fetch('/api/connect')
+  .then((response) => response.json())
+  .then(({ ready }) => ($('whatsapp').hidden = !ready))
+  .catch(() => {}); // the rest of the page works without it
+
+$('connect-whatsapp').onclick = async () => {
+  $('whatsapp-status').textContent = 'Opening WhatsApp…';
+  try {
+    const response = await fetch('/api/connect', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    const { link, error } = await response.json();
+    $('whatsapp-status').textContent = error ?? 'Press Send in WhatsApp to finish.';
+    if (link) location.href = link;
+  } catch {
+    $('whatsapp-status').textContent = 'Couldn’t open it. Check your internet and try again.';
+  }
 };
 
 // Ask the browser not to clear the link and the speech model when space runs low.

@@ -1,8 +1,8 @@
 // The Claude connector: a remote MCP server at /api/mcp/<private key>.
 import { createMcpHandler } from 'mcp-handler';
 import { z } from 'zod';
-import { isKey, MAX_NOTES, NotConfigured, readNotes } from '../../lib/store.js';
-import { config, sendToOwner } from '../../lib/whatsapp.js';
+import { boxOf, connectionOfBox, isKey, MAX_NOTES, NotConfigured, readNotes } from '../../lib/store.js';
+import { isReady, sendTo } from '../../lib/whatsapp.js';
 
 const instructions = `\
 Reads voice notes that the user transcribed on the Voicenote website. They are usually in Urdu, \
@@ -36,8 +36,8 @@ function ago(time) {
   return hours < 48 ? `${hours} hours ago` : `${Math.round(hours / 24)} days ago`;
 }
 
-async function lookUp(key) {
-  const all = await readNotes(key);
+async function lookUp(box) {
+  const all = await readNotes(box);
   const ready = all.filter((n) => n.text !== null);
   // Notes finish in order, so an unfinished one older than a finished one was abandoned.
   const abandoned = Math.max(Date.now() - GIVE_UP, ready[0]?.at ?? 0);
@@ -46,11 +46,11 @@ async function lookUp(key) {
   return { ready, unfinished: all.filter((n) => n.text === null && isComing(n)).length };
 }
 
-async function describeNotes(key, count) {
-  let { ready, unfinished } = await lookUp(key);
+async function describeNotes(box, count) {
+  let { ready, unfinished } = await lookUp(box);
   for (const end = Date.now() + WAIT; unfinished && Date.now() < end; ) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    ({ ready, unfinished } = await lookUp(key));
+    ({ ready, unfinished } = await lookUp(box));
   }
   const chosen = count
     ? ready.slice(0, count)
@@ -78,9 +78,9 @@ async function describeNotes(key, count) {
   return parts.join('\n\n');
 }
 
-async function getVoiceNotes(key, count) {
+async function getVoiceNotes(box, count) {
   try {
-    return { content: [{ type: 'text', text: await describeNotes(key, count) }] };
+    return { content: [{ type: 'text', text: await describeNotes(box, count) }] };
   } catch (error) {
     if (!(error instanceof NotConfigured)) console.error(error);
     const text = 'Voice notes could not be read right now. Ask the user to try again later.';
@@ -88,9 +88,11 @@ async function getVoiceNotes(key, count) {
   }
 }
 
-function handler(request) {
+async function handler(request) {
   const key = new URL(request.url).pathname.split('/').pop();
   if (!isKey(key)) return Response.json({ error: 'Not found' }, { status: 404 });
+  const box = boxOf(key);
+  const whatsapp = isReady() && (await connectionOfBox(box).catch(() => null));
 
   return createMcpHandler(
     (server) => {
@@ -106,9 +108,9 @@ function handler(request) {
           }),
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
-        ({ count }) => getVoiceNotes(key, count),
+        ({ count }) => getVoiceNotes(box, count),
       );
-      if (config().key !== key) return;
+      if (!whatsapp) return;
       server.registerTool(
         'send_whatsapp_to_me',
         {
@@ -120,7 +122,7 @@ function handler(request) {
           annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
         },
         async ({ text }) => {
-          const sent = await sendToOwner(text);
+          const sent = await sendTo(whatsapp, text);
           return {
             isError: !sent,
             content: [{ type: 'text', text: sent ? 'Sent.' : 'WhatsApp did not accept the message.' }],

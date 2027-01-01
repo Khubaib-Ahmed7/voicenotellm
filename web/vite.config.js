@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import * as connect from './api/connect.js';
 import * as mcp from './api/mcp/[key].js';
 import * as notes from './api/notes.js';
 
@@ -10,7 +11,9 @@ const api = {
 };
 
 async function serveApi(req, res, next) {
-  const route = /^\/api\/notes(\?|$)/.test(req.url) ? notes : req.url.startsWith('/api/mcp/') ? mcp : null;
+  const path = req.url.split('?')[0];
+  const routes = { '/api/notes': notes, '/api/connect': connect };
+  const route = path.startsWith('/api/mcp/') ? mcp : routes[path];
   if (!route) return next();
   const handler = route[req.method];
   if (!handler) return res.writeHead(405).end();

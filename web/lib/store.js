@@ -1,5 +1,5 @@
 // Voice notes sent from the website, kept for the Claude connector to read.
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { Redis } from '@upstash/redis';
 
 export const MAX_NOTES = 20;
@@ -21,14 +21,17 @@ function database() {
 
 export const isKey = (key) => typeof key === 'string' && /^[A-Za-z0-9_-]{32}$/.test(key);
 
-// Only a hash of the private key is stored, so the database does not reveal anyone's link.
-const hash = (key) => createHash('sha256').update(key).digest('hex');
-const mailbox = (key) => `voicenotes:${hash(key)}`;
+/**
+ * Each private key has its own box of notes, named by a hash of the key, so the database does not
+ * reveal anyone's link. The functions below take this name.
+ */
+export const boxOf = (key) => createHash('sha256').update(key).digest('hex');
+const mailbox = (box) => `voicenotes:${box}`;
 
 /** Every stored note as [id, note], newest first, including any that should be deleted. */
-async function entries(key) {
+async function entries(box) {
   const db = database();
-  const notes = db ? await db.hgetall(mailbox(key)) : memory.get(mailbox(key));
+  const notes = db ? await db.hgetall(mailbox(box)) : memory.get(mailbox(box));
   return Object.entries(notes ?? {}).sort(([, a], [, b]) => b.at - a.at);
 }
 
@@ -36,32 +39,32 @@ const isCurrent = ([, note], index) =>
   index < MAX_NOTES && note.at > Date.now() - KEEP_SECONDS * 1000;
 
 /** Save a note, replacing any earlier version with the same id. */
-export async function saveNote(key, id, note) {
+export async function saveNote(box, id, note) {
   const db = database();
-  const box = mailbox(key);
-  if (db) await db.multi().hset(box, { [id]: note }).expire(box, KEEP_SECONDS).exec();
-  else memory.set(box, { ...memory.get(box), [id]: note });
+  const name = mailbox(box);
+  if (db) await db.multi().hset(name, { [id]: note }).expire(name, KEEP_SECONDS).exec();
+  else memory.set(name, { ...memory.get(name), [id]: note });
 
-  const old = (await entries(key)).filter((entry, index) => !isCurrent(entry, index));
-  if (old.length) await removeNotes(key, old.map(([oldId]) => oldId));
+  const old = (await entries(box)).filter((entry, index) => !isCurrent(entry, index));
+  if (old.length) await removeNotes(box, old.map(([oldId]) => oldId));
 }
 
 /** Notes from the last 7 days, newest first. */
-export async function readNotes(key) {
-  return (await entries(key)).filter(isCurrent).map(([, note]) => note);
+export async function readNotes(box) {
+  return (await entries(box)).filter(isCurrent).map(([, note]) => note);
 }
 
-export async function removeNotes(key, ids) {
+export async function removeNotes(box, ids) {
   const db = database();
-  if (db) await db.hdel(mailbox(key), ...ids);
-  else ids.forEach((id) => delete memory.get(mailbox(key))?.[id]);
+  if (db) await db.hdel(mailbox(box), ...ids);
+  else ids.forEach((id) => delete memory.get(mailbox(box))?.[id]);
 }
 
-export async function removeAllNotes(key) {
+export async function removeAllNotes(box) {
   const db = database();
   // notes: is where the first version of the site kept them.
-  if (db) await db.del(mailbox(key), `notes:${hash(key)}`);
-  else memory.delete(mailbox(key));
+  if (db) await db.del(mailbox(box), `notes:${box}`);
+  else memory.delete(mailbox(box));
 }
 
 export async function allowSend(ip) {
@@ -72,54 +75,97 @@ export async function allowSend(ip) {
   return sends <= SENDS_PER_MINUTE;
 }
 
-// --- Forwarded WhatsApp messages ---
+// --- WhatsApp ---
 
 const WA = 'whatsapp';
 const DAY = 24 * 60 * 60;
+const CODE_SECONDS = 15 * 60;
+const KEEP_CONNECTION = 180 * DAY; // renewed by every message
 
-/** False if this message was already received. WhatsApp sometimes delivers one twice. */
-export async function claimMessage(id) {
+async function put(name, value, seconds) {
   const db = database();
-  const name = `${WA}:seen:${id}`;
-  if (db) return (await db.set(name, 1, { nx: true, ex: 8 * DAY })) === 'OK';
+  if (db) await db.set(name, value, { ex: seconds });
+  else memory.set(name, value);
+}
+
+async function get(name) {
+  const db = database();
+  return (db ? await db.get(name) : memory.get(name)) ?? null;
+}
+
+async function remove(...names) {
+  const db = database();
+  if (db) await db.del(...names);
+  else names.forEach((name) => memory.delete(name));
+}
+
+/** True only for the first caller with this name. */
+export async function claim(what, seconds) {
+  const db = database();
+  const name = `${WA}:claim:${what}`;
+  if (db) return (await db.set(name, 1, { nx: true, ex: seconds })) === 'OK';
   return !memory.has(name) && Boolean(memory.set(name, 1));
 }
 
-/** Remembers when the last message came, and which WhatsApp number replies. */
-export async function noteArrival(phoneId) {
-  const arrival = { phoneId, at: Date.now() };
-  const db = database();
-  if (db) await db.set(`${WA}:arrival`, arrival);
-  else memory.set(`${WA}:arrival`, arrival);
+/** A code that connects one WhatsApp number to this box. Works once, for 15 minutes. */
+export async function createCode(box) {
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // none that look alike
+  const code = Array.from({ length: 10 }, () => letters[randomInt(letters.length)]).join('');
+  await put(`${WA}:code:${code}`, box, CODE_SECONDS);
+  return code;
 }
 
-export async function lastArrival() {
-  const db = database();
-  return db ? db.get(`${WA}:arrival`) : memory.get(`${WA}:arrival`);
+export async function connect(phone, code) {
+  const name = `${WA}:code:${code}`;
+  const box = await get(name);
+  if (!box) return null;
+  await disconnect(box);
+  await remove(name);
+  await touchConnection({ phone, box });
+  return box;
 }
 
-export async function addToBatch(note) {
+/** Saves who is connected, when they last wrote, and which number of ours they wrote to. */
+export async function touchConnection(connection) {
+  await put(`${WA}:phone:${connection.phone}`, connection, KEEP_CONNECTION);
+  await put(`${WA}:box:${connection.box}`, connection.phone, KEEP_CONNECTION);
+}
+
+export const connectionOf = (phone) => get(`${WA}:phone:${phone}`);
+
+export async function connectionOfBox(box) {
+  const phone = await get(`${WA}:box:${box}`);
+  const connection = phone && (await connectionOf(phone));
+  return connection?.box === box ? connection : null;
+}
+
+export async function disconnect(box) {
+  const connection = await connectionOfBox(box);
+  await remove(`${WA}:box:${box}`, ...(connection ? [`${WA}:phone:${connection.phone}`] : []));
+}
+
+export async function addToBatch(box, note) {
   const db = database();
-  const name = `${WA}:batch`;
+  const name = `${WA}:batch:${box}`;
   if (db) await db.multi().rpush(name, note).expire(name, DAY).exec();
   else memory.set(name, [...(memory.get(name) ?? []), note]);
 }
 
 /** Takes every waiting note at once, so that only one caller gets them. */
-export async function takeBatch() {
+export async function takeBatch(box) {
   const db = database();
-  const name = `${WA}:batch`;
+  const name = `${WA}:batch:${box}`;
   if (db) return (await db.multi().lrange(name, 0, -1).del(name).exec())[0];
   const batch = memory.get(name) ?? [];
   memory.delete(name);
   return batch;
 }
 
-/** Adds to this month's total of transcribed seconds and returns it. */
-export async function countSeconds(seconds) {
+/** Adds to a total that starts again each month, and returns it. */
+export async function countThisMonth(who, amount) {
   const db = database();
-  const name = `${WA}:seconds:${new Date().toISOString().slice(0, 7)}`;
-  if (db) return (await db.multi().incrby(name, seconds).expire(name, 32 * DAY).exec())[0];
-  memory.set(name, (memory.get(name) ?? 0) + seconds);
+  const name = `${WA}:count:${new Date().toISOString().slice(0, 7)}:${who}`;
+  if (db) return (await db.multi().incrby(name, amount).expire(name, 32 * DAY).exec())[0];
+  memory.set(name, (memory.get(name) ?? 0) + amount);
   return memory.get(name);
 }
