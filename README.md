@@ -28,15 +28,18 @@ You can also say "my last 3 voice notes", or drag an audio file into Claude Code
 
 ### Skip the website
 
-If you use the [Claude connector](#website-and-claude-connector), this sends every WhatsApp voice
-note you save to Downloads to it, as soon as it is saved. Files not named `WhatsApp…` are ignored.
-Copy your private link from the website. You only need to give it once:
+On a Mac, the website's "Have a Mac?" section gives you one command that installs everything and
+connects it to your private link. From then on, a background helper sends every WhatsApp voice note
+you save to Downloads, including ones saved while it was off. Files not named `WhatsApp…` are
+ignored. Save a note, then type `read` in Claude.
+
+If this tool is already installed, give it your link once:
 
 ```bash
-voicenote-mcp watch <your private link>
+voicenote-mcp start <your private link>
 ```
 
-Leave it running, then save a note in WhatsApp and type `read` in Claude. Press Ctrl+C to stop.
+`voicenote-mcp stop` turns it off. Its log is in `~/Library/Logs/voicenote.log`.
 
 To transcribe without Claude:
 
@@ -48,8 +51,9 @@ Transcripts contain mistakes. Check names, numbers, prices and dates with your c
 
 ## Website and Claude connector
 
-[`web/`](web) is a website that does the same job without installing anything. Whisper runs in the
-visitor's browser, so audio is not uploaded. Each visitor gets a private link to add to Claude as a
+[`web/`](web) is a website that does the same job without installing anything. Speech is
+turned into text in the visitor's browser by
+[Urdu GigaAM](https://huggingface.co/umairmukati/urdu-gigaam), so audio is not uploaded. Each visitor gets a private link to add to Claude as a
 custom connector, which reads only the transcripts sent from their
 browser.
 

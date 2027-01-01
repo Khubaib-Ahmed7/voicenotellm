@@ -2,7 +2,8 @@ import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource/noto-nastaliq-urdu/arabic-400.css';
 import './style.css';
 import { decode, SAMPLE_RATE, waveform } from './audio.js';
-import { isSilent } from './recognise.js';
+import { transcribe } from './speech.js';
+import { isSilent } from './split.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'voicenote-key';
@@ -12,9 +13,6 @@ const TITLE = document.title;
 
 const queue = [];
 let current = null;
-let worker = null;
-let device = null;
-let cpuOnly = false;
 
 function showStatus(text, value) {
   $('status').hidden = !text;
@@ -23,74 +21,43 @@ function showStatus(text, value) {
   else $('progress').value = value;
 }
 
-function startWorker() {
-  worker = new Worker(new URL('./transcriber.worker.js', import.meta.url), { type: 'module' });
-  worker.onmessage = onWorkerMessage;
-  worker.onerror = () => onFailure(true);
-}
-
-function transcribe(note) {
-  queue.push(note);
-  transcribeNext();
-}
-
-function transcribeNext() {
-  showTitle();
-  if (current || !queue.length) return;
-  current = queue.shift();
-  if (!worker) startWorker();
-  if (!device) showStatus('Getting ready…');
-  worker.postMessage({ audio: current.audio, cpuOnly });
-}
-
-function onWorkerMessage({ data }) {
-  if (data.type === 'device') {
-    device = data.device;
-  } else if (data.type === 'download') {
-    showDownload(data);
-  } else if (data.type === 'progress') {
-    showStatus(null);
-    const part = data.total > 1 ? ` Part ${data.done + 1} of ${data.total}…` : '';
-    const slow = device === 'webgpu' ? '' : ' This may take a few minutes on this computer.';
-    current.setState(`Transcribing.${part}${slow}`);
-  } else if (data.type === 'done') {
-    const note = current;
-    current = null;
-    note.finish(data.text);
-    transcribeNext();
-  } else if (data.type === 'failed') {
-    onFailure(data.downloaded);
-  }
-}
-
-function showDownload({ loaded, total }) {
-  const mb = (bytes) => Math.round(bytes / 1e6);
-  if (loaded < total) {
+const mb = (bytes) => Math.round(bytes / 1e6);
+const report = {
+  onDownload(loaded, total) {
     showStatus(
       `Downloading the speech model (first time only): ${mb(loaded)} of ${mb(total)} MB`,
-      loaded / total,
+      total ? loaded / total : undefined,
     );
-  } else {
-    showStatus('Getting ready…');
+  },
+  onProgress(done, total) {
+    showStatus(null);
+    const percent = total > 1 ? ` ${Math.round((done / total) * 100)}%` : '';
+    current.setState(`Transcribing…${percent}`);
+  },
+};
+
+async function transcribeNotes() {
+  showTitle();
+  if (current) return;
+  while ((current = queue.shift())) {
+    current.setState('Getting ready…');
+    let text = null;
+    for (let attempt = 1; text === null && attempt <= 2; attempt++) {
+      text = await transcribe(current.audio, report).catch((error) => {
+        console.error(error);
+        return null;
+      });
+    }
+    showStatus(null);
+    if (text === null) current.fail();
+    else current.finish(text);
   }
+  showTitle();
 }
 
-/** Start over with a new worker. The note gets one more try, without the graphics chip. */
-function onFailure(modelDownloaded) {
-  worker.terminate();
-  worker = null;
-  showStatus(null);
-  if (device === 'webgpu' && modelDownloaded) cpuOnly = true;
-  device = null;
-  const note = current;
-  current = null;
-  if (note && !note.retried) {
-    note.retried = true;
-    queue.unshift(note);
-  } else {
-    note?.fail();
-  }
-  transcribeNext();
+function enqueue(note) {
+  queue.push(note);
+  transcribeNotes();
 }
 
 // The tab title shows progress, so you can wait in another tab.
@@ -127,7 +94,7 @@ async function openFile(file, note) {
     return;
   }
   note.announce();
-  transcribe(note);
+  enqueue(note);
 }
 
 let lastTime = 0;
@@ -152,7 +119,6 @@ function createNote(name) {
 
   const note = {
     audio: null,
-    retried: false,
     sending: false,
     unsent: false,
     sent: false,
@@ -236,7 +202,7 @@ function createNote(name) {
     note.unsent = false;
     note.setState('In line…');
     note.announce();
-    transcribe(note);
+    enqueue(note);
   };
 
   note.setState('In line…');
@@ -302,6 +268,9 @@ function useKey(chosen) {
 function showLink() {
   const link = `${location.origin}/api/mcp/${key}`;
   $('link').value = link;
+  $('mac-command').textContent =
+    'curl -fsSL https://raw.githubusercontent.com/Khubaib-Ahmed7/voicenotellm/main/install.sh' +
+    ` | bash -s -- ${link}`;
   $('command').textContent = `claude mcp add --scope user --transport http voicenote ${link}`;
 }
 
@@ -324,10 +293,15 @@ async function callApi(method, body, query = '', usingKey = key) {
   }
 }
 
-$('copy-link').onclick = async () => {
-  $('copy-link').textContent = await copy($('link').value, $('link'));
-  setTimeout(() => ($('copy-link').textContent = 'Copy link'), 2000);
-};
+function copyButton(button, getText) {
+  const label = button.textContent;
+  button.onclick = async () => {
+    button.textContent = await copy(getText(), $('link'));
+    setTimeout(() => (button.textContent = label), 2000);
+  };
+}
+copyButton($('copy-link'), () => $('link').value);
+copyButton($('copy-mac'), () => $('mac-command').textContent);
 
 $('delete-notes').onclick = async () => {
   $('manage-status').textContent = (await callApi('DELETE')) ?? 'Deleted.';

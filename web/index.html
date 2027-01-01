@@ -23,7 +23,7 @@
       </label>
       <p class="hint">
         The audio stays on your device. The text is sent to your Claude link and deleted after 7
-        days. The first note is slow, because a 760 MB speech model is downloaded once.
+        days. The first note is slow, because a 270 MB speech model is downloaded once.
       </p>
       <p id="paste-help" role="alert" hidden>
         That wasn’t a voice note. Save it from WhatsApp to your computer, then upload it.
@@ -45,6 +45,15 @@
           In Claude, open <b>Settings</b>, <b>Connectors</b>, <b>Add custom connector</b>, and paste
           it. Keep it private: anyone with this link can read your notes.
         </p>
+        <details>
+          <summary>Have a Mac? Never open this website again</summary>
+          <p>
+            Paste this into the <b>Terminal</b> app once. After that, save a WhatsApp voice note to
+            Downloads and type <b>read</b> in Claude. It starts by itself when you log in.
+          </p>
+          <code id="mac-command"></code>
+          <button type="button" id="copy-mac">Copy command</button>
+        </details>
         <details>
           <summary>More options</summary>
           <p>Already connected from another browser? Paste that link here:</p>

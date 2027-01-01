@@ -14,6 +14,11 @@ from . import audio, engine
 
 LINK = re.compile(r"(https?://[^/\s]+)/api/mcp/([\w-]{32})")
 CHECK_SECONDS = 2
+RETRY_SECONDS = 60
+
+
+class CouldNotSend(audio.VoiceNoteError):
+    """Worth trying again later, for example when the internet is back."""
 
 
 def config_file() -> Path:
@@ -27,6 +32,23 @@ def save_link(link: str) -> None:
     config_file().parent.mkdir(parents=True, exist_ok=True)
     config_file().touch(mode=0o600)  # the link works like a password
     config_file().write_text(json.dumps({"site": match[1], "key": match[2]}))
+
+
+def handled_file() -> Path:
+    return engine.model_dir() / "handled.json"
+
+
+def load_handled() -> set[str] | None:
+    try:
+        return set(json.loads(handled_file().read_text()))
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def save_handled(names: set[str]) -> None:
+    partial = handled_file().with_suffix(".part")
+    partial.write_text(json.dumps(sorted(names)))
+    partial.replace(handled_file())
 
 
 def voice_notes(folder: str) -> dict[Path, int]:
@@ -49,9 +71,9 @@ def send(file: Path, note_id: str, text: str | None, seconds: float, at: int) ->
             timeout=30,
         )
     except requests.RequestException:
-        raise audio.VoiceNoteError("The website could not be reached.") from None
+        raise CouldNotSend("The website could not be reached.") from None
     if not response.ok:
-        raise audio.VoiceNoteError(f"The website refused the note ({response.status_code}).")
+        raise CouldNotSend(f"The website refused the note ({response.status_code}).")
 
 
 def withdraw(note_id: str) -> None:
@@ -90,27 +112,42 @@ def notify(message: str) -> None:
         subprocess.run(["osascript", "-e", script, message], check=False, capture_output=True)
 
 
-def watch(folder: str = "~/Downloads") -> None:
+def check_ready() -> None:
     if not config_file().exists():
         raise audio.VoiceNoteError(
-            "Give your private link from the website once: voicenote-mcp watch <link>"
+            "Give your private link from the website once: voicenote-mcp start <link>"
         )
     if not engine.model_path(engine.active_model()).exists():
         raise audio.VoiceNoteError("Download the speech model first: voicenote-mcp setup")
-    done = set(voice_notes(folder))  # only notes saved from now on are sent
+
+
+def watch(folder: str = "~/Downloads") -> None:
+    handled = load_handled()
+    if handled is None:  # the first run: only notes saved from now on are sent
+        handled = {file.name for file in voice_notes(folder)}
+        save_handled(handled)
     sizes: dict[Path, int] = {}
+    retry_at: dict[Path, float] = {}
     print(f"Watching {folder} for new WhatsApp voice notes. Press Ctrl+C to stop.", flush=True)
     while True:
         time.sleep(CHECK_SECONDS)
         found = voice_notes(folder)
         for file, size in found.items():
             # Wait until the size stops changing, so the file is completely saved.
-            if file in done or not size or sizes.get(file) != size:
+            if file.name in handled or not size or sizes.get(file) != size:
                 continue
-            done.add(file)
+            if time.time() < retry_at.get(file, 0):
+                continue
             try:
                 process(file)
-                notify(f"Ready. Go to Claude and type: read ({file.name})")
+                notify(f"Ready. Type read in Claude. ({file.name})")
+            except CouldNotSend as error:
+                if file not in retry_at:
+                    notify(f"{error} Trying again every minute. ({file.name})")
+                retry_at[file] = time.time() + RETRY_SECONDS
+                continue
             except audio.VoiceNoteError as error:
-                notify(f"{file.name}: {error}")
+                notify(f"{error} ({file.name})")
+            handled.add(file.name)
+            save_handled(handled)
         sizes = found

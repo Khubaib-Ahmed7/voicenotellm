@@ -1,4 +1,5 @@
 import os
+import plistlib
 import sys
 
 import anyio
@@ -8,7 +9,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from voicenote_mcp import audio, engine, server, watch
+from voicenote_mcp import agent, audio, engine, server, watch
 
 
 def make_note(path, seconds=2.0):
@@ -81,30 +82,64 @@ def test_output_labels_each_note(tmp_path, monkeypatch):
     assert text.startswith("[one.ogg | saved ") and text.endswith("| 2s]\nہوم پیج")
 
 
-def test_watch_sends_only_new_whatsapp_notes(tmp_path, monkeypatch):
+def test_watch_sends_new_notes_retries_and_catches_up(tmp_path, monkeypatch):
     monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path / "models"))
     downloads = tmp_path / "downloads"
     downloads.mkdir()
     make_note(downloads / "WhatsApp Audio old.opus")
     watch.save_link("https://example.com/api/mcp/" + "k" * 32)
-    engine.model_path(engine.active_model()).touch()
-    monkeypatch.setattr(engine, "transcribe", lambda samples: "ہیلو")
-    sent, ticks = [], iter(range(5))
-    monkeypatch.setattr(watch, "send", lambda file, _id, text, *_: sent.append((file.name, text)))
-
-    def sleep(_):
-        tick = next(ticks, None)
-        if tick is None:
-            raise KeyboardInterrupt
-        if tick == 1:
-            make_note(downloads / "WhatsApp Audio new.opus")
-            make_note(downloads / "song.ogg")
-
-    monkeypatch.setattr(watch.time, "sleep", sleep)
-    with pytest.raises(KeyboardInterrupt):
-        watch.watch(str(downloads))
-    assert sent == [("WhatsApp Audio new.opus", None), ("WhatsApp Audio new.opus", "ہیلو")]
     assert watch.config_file().stat().st_mode & 0o077 == 0
+    monkeypatch.setattr(engine, "transcribe", lambda samples: "ہیلو")
+    monkeypatch.setattr(watch, "withdraw", lambda note_id: None)
+    monkeypatch.setattr(watch, "RETRY_SECONDS", 0)
+    sent, online = [], [False]
+
+    def send(file, note_id, text, seconds, at):
+        if not online[0]:
+            raise watch.CouldNotSend("offline")
+        sent.append((file.name, text))
+
+    def run(*steps):
+        """Run the watcher, calling one step at each check, then stop it."""
+        steps = iter([*steps, None, None])
+
+        def sleep(_):
+            try:
+                step = next(steps)
+            except StopIteration:
+                raise KeyboardInterrupt from None
+            if step:
+                step()
+
+        monkeypatch.setattr(watch.time, "sleep", sleep)
+        with pytest.raises(KeyboardInterrupt):
+            watch.watch(str(downloads))
+
+    monkeypatch.setattr(watch, "send", send)
+
+    def save_notes():
+        make_note(downloads / "WhatsApp Audio new.opus")
+        make_note(downloads / "song.ogg")
+
+    run(None, save_notes, None, None, lambda: online.__setitem__(0, True))
+    assert sent == [("WhatsApp Audio new.opus", None), ("WhatsApp Audio new.opus", "ہیلو")]
+
+    make_note(downloads / "WhatsApp Audio while off.opus")  # saved while the watcher was stopped
+    sent.clear()
+    run()
+    assert sent[-1] == ("WhatsApp Audio while off.opus", "ہیلو") and len(sent) == 2
+
+
+def test_background_helper_is_installed_and_removed(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(agent.sys, "platform", "darwin")
+    monkeypatch.setattr(agent.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(agent, "_launchctl", lambda *args: calls.append(args[0]) or True)
+    agent.start()
+    settings = plistlib.loads(agent.plist_file().read_bytes())
+    assert settings["ProgramArguments"][1:] == ["watch"] and settings["RunAtLoad"]
+    agent.stop()
+    assert calls == ["bootout", "bootstrap", "bootout"] and not agent.plist_file().exists()
 
 
 def test_watch_rejects_a_wrong_link():

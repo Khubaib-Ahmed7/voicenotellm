@@ -13,7 +13,6 @@
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.3",
     "@fontsource/noto-nastaliq-urdu": "^6.0.1",
-    "@huggingface/transformers": "^4.4.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "@upstash/redis": "^1.41.1",
     "mcp-handler": "^2.6.0",

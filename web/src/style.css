@@ -244,3 +244,11 @@ h1 {
 summary {
   cursor: pointer;
 }
+
+details {
+  margin-top: 0.75rem;
+}
+
+#copy-mac {
+  margin-top: 0.6rem;
+}

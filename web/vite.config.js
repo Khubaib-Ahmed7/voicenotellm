@@ -23,15 +23,8 @@ async function serveApi(req, res, next) {
   res.end(Buffer.from(await response.arrayBuffer()));
 }
 
-const headers = {
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Embedder-Policy': 'require-corp',
-};
-
 export default defineConfig({
   plugins: [api],
   worker: { format: 'es' },
   build: { target: 'es2022' },
-  server: { headers },
-  preview: { headers },
 });

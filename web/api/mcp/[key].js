@@ -59,7 +59,7 @@ async function describeNotes(key, count) {
   if (unfinished) {
     parts.unshift(
       `NOT READY: ${unfinished} newer voice note(s) are still being transcribed. Tell the ` +
-        'user to keep the Voicenote tab open until it says "Sent", then say "read" again.' +
+        'user to say "read" again in a minute, and to keep the website open if they used it.' +
         (chosen.length ? ' The notes below are the ones already finished.' : ''),
     );
   }

@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from . import audio, engine, watch
+from . import agent, audio, engine, watch
 
 
 def _show_progress(done: int, total: int) -> None:
@@ -18,10 +18,13 @@ def main() -> None:
     transcribe = commands.add_parser("transcribe", help="transcribe files without Claude")
     transcribe.add_argument("files", nargs="*", help="default: the newest note in Downloads")
     transcribe.add_argument("--language", default="ur")
-    watcher = commands.add_parser(
-        "watch", help="send each WhatsApp voice note saved to Downloads to your Claude connector"
-    )
-    watcher.add_argument("link", nargs="?", help="your private link from the website (once)")
+    for name, purpose in [
+        ("start", "send each WhatsApp voice note saved to Downloads to Claude, in the background"),
+        ("watch", "the same, in this window, until you press Ctrl+C"),
+    ]:
+        command = commands.add_parser(name, help=purpose)
+        command.add_argument("link", nargs="?", help="your private link from the website (once)")
+    commands.add_parser("stop", help="stop the background helper")
     args = parser.parse_args()
 
     from .server import server, transcribe_files
@@ -34,10 +37,18 @@ def main() -> None:
         elif args.command == "transcribe":
             files = [audio.resolve(f) for f in args.files] or audio.latest()
             print(transcribe_files(files, args.language))
-        elif args.command == "watch":
+        elif args.command in ("start", "watch"):
             if args.link:
                 watch.save_link(args.link)
-            watch.watch()
+            watch.check_ready()
+            if args.command == "watch":
+                watch.watch()
+            else:
+                agent.start()
+                print("Running. If macOS asks for access to Downloads, click Allow.")
+        elif args.command == "stop":
+            agent.stop()
+            print("Stopped.")
         else:
             server.run()
     except audio.VoiceNoteError as error:
