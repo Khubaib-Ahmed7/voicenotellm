@@ -165,9 +165,7 @@ function createNote(name) {
       }
       note.setState('');
       textarea.value = text;
-      textarea.hidden = find('.actions').hidden = false;
-      fit();
-      document.fonts.ready.then(fit);
+      find('.raw').hidden = find('.actions').hidden = false;
       note.send();
     },
 
@@ -195,6 +193,7 @@ function createNote(name) {
     },
   };
 
+  find('.raw').ontoggle = fit;
   textarea.oninput = () => {
     fit();
     if (note.sent) find('.result').textContent = 'Click outside the text to send your correction.';
@@ -202,7 +201,7 @@ function createNote(name) {
   textarea.onchange = () => note.sent && note.send();
   find('.send').onclick = note.send;
   find('.copy').onclick = async () => {
-    find('.result').textContent = await copy(textarea.value, textarea);
+    find('.result').textContent = await copy(forClaude(textarea.value, heard), textarea);
   };
   find('.retry').onclick = () => {
     find('.retry').hidden = true;
@@ -243,6 +242,24 @@ function drawWave(svg, samples) {
   });
   path.setAttribute('d', bars.join(''));
   svg.replaceChildren(path);
+}
+
+/** What to paste into a chat that isn't connected: everything Claude needs to get it right. */
+function forClaude(text, heard) {
+  const isCorrected = text !== heard.text;
+  const versions =
+    isCorrected || !heard.second
+      ? text
+      : `Version A (better at Urdu, misspells English):\n${text}\n\n` +
+        `Version B (often writes English by its sound):\n${heard.second}`;
+  return `This is a voice note in mixed Urdu and English, typed out automatically, so it has mistakes.
+Work out what was really said${heard.second && !isCorrected ? ' by comparing the two versions by sound and meaning' : ''}. Then give me, in English:
+1. a full translation
+2. a checklist of what the person wants
+3. questions about anything unclear, above all names, numbers, prices and dates
+4. a short reply I can send
+
+${versions}`;
 }
 
 async function copy(text, field) {

@@ -66,6 +66,22 @@ def download(name: str, progress: Callable[[int, int], None] = lambda done, tota
     return target
 
 
+def split(audio: np.ndarray, longest: float = 28) -> list[np.ndarray]:
+    """Cut a long note at the quietest moment in the last third of each piece.
+
+    Whisper hears 30 seconds at a time. Left to cut by itself, it drops or invents words there.
+    """
+    size, frame = int(longest * SAMPLE_RATE), SAMPLE_RATE // 20
+    pieces = []
+    while audio.size > size:
+        start = size * 2 // 3
+        window = audio[start : start + (size - start) // frame * frame].reshape(-1, frame)
+        cut = start + int(np.argmin((window**2).sum(axis=1))) * frame + frame // 2
+        pieces.append(audio[:cut])
+        audio = audio[cut:]
+    return [*pieces, audio]
+
+
 def transcribe(audio: np.ndarray, language: str = "ur") -> str:
     name = active_model()
     path = model_path(name)
@@ -74,13 +90,6 @@ def transcribe(audio: np.ndarray, language: str = "ur") -> str:
             f"The speech model ({name}) is not downloaded yet. "
             "Run this once in a terminal: voicenote-mcp setup"
         )
-    # Whisper invents words when given silence.
-    if np.abs(audio).max() < SILENCE_PEAK:
-        return ""
-    # Whisper rejects clips shorter than a second, so pad them with silence.
-    if audio.size < SAMPLE_RATE * 1.1:
-        audio = np.pad(audio, (0, int(SAMPLE_RATE * 1.1) - audio.size))
-
     with _lock:  # one model, one transcription at a time
         if name not in _loaded:
             from pywhispercpp.model import Model
@@ -94,5 +103,14 @@ def transcribe(audio: np.ndarray, language: str = "ur") -> str:
                 n_max_text_ctx=0,
                 suppress_nst=True,
             )
-        segments = _loaded[name].transcribe(audio, language=language)
+        texts = [_hear(_loaded[name], piece, language) for piece in split(audio)]
+    return " ".join(text for text in texts if text)
+
+
+def _hear(model, piece: np.ndarray, language: str) -> str:
+    if np.abs(piece).max() < SILENCE_PEAK:
+        return ""  # Whisper invents words when given silence
+    # Whisper rejects clips shorter than a second, so pad them with silence.
+    piece = np.pad(piece, (0, max(0, int(SAMPLE_RATE * 1.1) - piece.size)))
+    segments = model.transcribe(piece, language=language)
     return " ".join(s.text.strip() for s in segments if s.text.strip())

@@ -70,10 +70,17 @@ def test_broken_download_is_not_kept(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_silence_is_not_sent_to_the_model(tmp_path, monkeypatch):
-    monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path))
-    engine.model_path(engine.DEFAULT_MODEL).touch()  # an empty file would fail to load
-    assert engine.transcribe(np.zeros(48_000, dtype=np.float32)) == ""
+def test_silence_is_not_sent_to_the_model():
+    assert engine._hear(None, np.zeros(48_000, dtype=np.float32), "ur") == ""
+
+
+def test_long_notes_are_cut_at_pauses_without_losing_audio():
+    audio = np.full(engine.SAMPLE_RATE * 60, 0.1, dtype=np.float32)
+    audio[24 * engine.SAMPLE_RATE : int(24.5 * engine.SAMPLE_RATE)] = 0
+    pieces = engine.split(audio)
+    assert 24 <= pieces[0].size / engine.SAMPLE_RATE <= 24.5
+    assert all(piece.size <= 28 * engine.SAMPLE_RATE for piece in pieces)
+    assert np.array_equal(np.concatenate(pieces), audio)
 
 
 def test_output_labels_each_note(tmp_path, monkeypatch):

@@ -143,13 +143,17 @@
         </header>
         <p class="state" role="status"></p>
         <button type="button" class="retry" hidden>Try again</button>
-        <textarea aria-label="Transcript" dir="auto" hidden></textarea>
         <div class="actions" hidden>
           <a class="open" href="https://claude.ai/new?q=Read%20my%20voice%20note" target="_blank" rel="noopener">Open Claude</a>
-          <button type="button" class="copy">Copy text</button>
+          <button type="button" class="copy">Copy for Claude</button>
           <button type="button" class="send" hidden>Send again</button>
           <span class="result" role="status"></span>
         </div>
+        <details class="raw" hidden>
+          <summary>Rough text, before Claude fixes it</summary>
+          <p class="hint">It has mistakes. Claude turns it into correct English.</p>
+          <textarea aria-label="Rough text" dir="auto"></textarea>
+        </details>
       </article>
     </template>
   </body>
