@@ -71,7 +71,8 @@ cd web && npm install && npm run dev
 
 ## WhatsApp agent
 
-Forward a voice note in WhatsApp and Claude starts on it by itself: see [WHATSAPP.md](WHATSAPP.md).
+Forward a voice note to a WhatsApp chat instead of opening the website. The site owner sets it up
+once, and anyone can then connect with one button: see [WHATSAPP.md](WHATSAPP.md).
 
 ## Settings
 
