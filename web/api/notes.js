@@ -4,6 +4,7 @@ import { reply, withKey } from '../lib/http.js';
 import {
   allowSend,
   disconnect,
+  forgetClaude,
   removeAllNotes,
   removeNotes,
   saveNote,
@@ -44,12 +45,12 @@ export function POST(request) {
   });
 }
 
-/** Deletes one note with ?id=, or all of them. With ?retire, WhatsApp is disconnected too. */
+/** Deletes one note with ?id=, or all of them. With ?retire, WhatsApp and Claude are disconnected too. */
 export function DELETE(request) {
   return withKey(request, async (box) => {
     const query = new URL(request.url).searchParams;
     const id = query.get('id');
-    if (query.has('retire')) await disconnect(box);
+    if (query.has('retire')) await Promise.all([disconnect(box), forgetClaude(box)]);
     if (id === null) await removeAllNotes(box);
     else if (Id.safeParse(id).success) await removeNotes(box, [id]);
     return reply(200, { ok: true });

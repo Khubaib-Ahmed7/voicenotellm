@@ -263,6 +263,7 @@ function useKey(chosen) {
   key = chosen;
   localStorage.setItem(KEY, key);
   showLink();
+  if (!$('whatsapp').hidden) showClaude();
 }
 
 function showLink() {
@@ -302,6 +303,7 @@ function copyButton(button, getText) {
 }
 copyButton($('copy-link'), () => $('link').value);
 copyButton($('copy-mac'), () => $('mac-command').textContent);
+copyButton($('copy-instructions'), () => $('instructions').textContent);
 
 $('delete-notes').onclick = async () => {
   $('manage-status').textContent = (await callApi('DELETE')) ?? 'Deleted.';
@@ -337,23 +339,46 @@ $('old-link-form').onsubmit = (event) => {
 
 fetch('/api/connect')
   .then((response) => response.json())
-  .then(({ ready }) => ($('whatsapp').hidden = !ready))
+  .then(({ ready }) => {
+    $('whatsapp').hidden = !ready;
+    if (ready) showClaude();
+  })
   .catch(() => {}); // the rest of the page works without it
+
+async function ask(address, method, body) {
+  const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
+  const response = await fetch(address, { method, headers, body: body && JSON.stringify(body) });
+  return response.json();
+}
 
 $('connect-whatsapp').onclick = async () => {
   $('whatsapp-status').textContent = 'Opening WhatsApp…';
   try {
-    const response = await fetch('/api/connect', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}` },
-    });
-    const { link, error } = await response.json();
+    const { link, error } = await ask('/api/connect', 'POST');
     $('whatsapp-status').textContent = error ?? 'Press Send in WhatsApp to finish.';
     if (link) location.href = link;
   } catch {
     $('whatsapp-status').textContent = 'Couldn’t open it. Check your internet and try again.';
   }
 };
+
+/** Changes the Claude setting, or only looks it up, and shows whether it is on. */
+async function showClaude(method = 'GET', body) {
+  const { on, error } = await ask('/api/claude', method, body).catch(() => ({
+    error: 'Couldn’t reach the site. Check your internet and try again.',
+  }));
+  if (!error) $('claude-off').hidden = !on;
+  $('claude-status').textContent =
+    error ?? (on ? 'On. Forward something and Claude starts.' : method === 'DELETE' ? 'Off.' : '');
+  return !error;
+}
+
+$('claude-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const settings = { url: $('claude-url').value, token: $('claude-token').value };
+  if (await showClaude('POST', settings)) event.target.reset();
+};
+$('claude-off').onclick = () => showClaude('DELETE');
 
 // Ask the browser not to clear the link and the speech model when space runs low.
 navigator.storage?.persist?.();

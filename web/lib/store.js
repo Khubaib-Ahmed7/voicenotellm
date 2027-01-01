@@ -144,6 +144,13 @@ export async function disconnect(box) {
   await remove(`${WA}:box:${box}`, ...(connection ? [`${WA}:phone:${connection.phone}`] : []));
 }
 
+export const saveClaude = (box, settings) =>
+  put(`${WA}:claude:${box}`, settings, KEEP_CONNECTION);
+
+export const readClaude = (box) => get(`${WA}:claude:${box}`);
+
+export const forgetClaude = (box) => remove(`${WA}:claude:${box}`);
+
 export async function addToBatch(box, note) {
   const db = database();
   const name = `${WA}:batch:${box}`;

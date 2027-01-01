@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { beforeEach, test } from 'node:test';
+import * as claude from '../api/claude.js';
 import * as connect from '../api/connect.js';
 import * as mcp from '../api/mcp/[key].js';
 import { DELETE } from '../api/notes.js';
 import { GET, POST } from '../api/whatsapp.js';
-import { boxOf, readNotes, removeAllNotes } from '../lib/store.js';
+import { boxOf, readClaude, readNotes, removeAllNotes } from '../lib/store.js';
 import { handleMessage } from '../lib/whatsapp.js';
 
 const SITE = 'https://example.com';
@@ -19,20 +20,27 @@ Object.assign(process.env, {
   WHATSAPP_APP_SECRET: 'app-secret',
   WHATSAPP_VERIFY_TOKEN: 'hello',
   WHATSAPP_AGENT_NUMBER: '+1 555 010 0000',
-  WHATSAPP_MY_NUMBER: '0300 1234567',
-  CLAUDE_FIRE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
-  CLAUDE_FIRE_TOKEN: 'claude-token',
 });
 
-let replies, started, claudeWorks;
+const FIRE = 'https://api.anthropic.com/v1/claude_code/routines/trig_owner1/fire';
+const TOKEN = 'sk-ant-oat01-abcdefghij';
+
+let replies, started, startedBy, claudeWorks;
 beforeEach(async () => {
   [replies, started, claudeWorks] = [[], [], true];
   await removeAllNotes(BOX);
   await link(KEY, OWNER);
+  await setClaude(KEY);
   replies.length = 0;
 });
 
 const withKey = (key, method = 'POST') => ({ method, headers: { Authorization: `Bearer ${key}` } });
+
+const claudeCall = (key, method, body) =>
+  claude[method](
+    new Request(`${SITE}/api/claude`, { ...withKey(key, method), body: body && JSON.stringify(body) }),
+  );
+const setClaude = (key, settings = { url: FIRE, token: TOKEN }) => claudeCall(key, 'POST', settings);
 
 /** What the website's button does, followed by the person pressing Send. */
 async function link(key, phone) {
@@ -49,9 +57,9 @@ const realFetch = fetch;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   const auth = init.headers?.Authorization;
-  if (url === process.env.CLAUDE_FIRE_URL) {
-    assert.equal(auth, 'Bearer claude-token');
+  if (url.startsWith('https://api.anthropic.com/')) {
     started.push(JSON.parse(init.body).text);
+    startedBy = [url, auth];
     if (!claudeWorks) return new Response('{}', { status: 500 });
     return Response.json({ claude_code_session_url: 'https://claude.ai/code/session_1' });
   }
@@ -129,12 +137,41 @@ test('anyone can connect, and gets only their own notes', async () => {
   await hear({ ...voice(), from: FRIEND }, speech('friend’s note'));
   assert.match(replies.pop(), /^Ready\. Type "read" in Claude\./);
   assert.equal(replies.to, FRIEND);
-  assert.deepEqual(started, []); // only the owner's Claude is started
+  assert.deepEqual(started, []); // they have not connected their Claude
   assert.equal((await readNotes(boxOf(key)))[0].text, 'friend’s note');
   assert.deepEqual(await readNotes(BOX), []);
 
   await say(`${FRIEND}9`, message); // a code works once
   assert.match(replies.pop(), /expired/);
+});
+
+test('each person’s own Claude is started, until they turn it off', async () => {
+  const key = newKey();
+  await link(key, FRIEND);
+  const url = FIRE.replace('owner1', 'friend1');
+  assert.equal((await setClaude(key, { url, token: `${TOKEN}-friend` })).status, 200);
+  await hear({ ...voice(), from: FRIEND }, speech('friend’s note'));
+  assert.deepEqual(startedBy, [url, `Bearer ${TOKEN}-friend`]);
+
+  const shown = await (await claudeCall(key, 'GET')).text();
+  assert.equal(shown, '{"on":true}'); // never the token
+  assert.ok(!(await readClaude(boxOf(key))).includes('friend'));
+
+  await claudeCall(key, 'DELETE');
+  await hear({ ...voice(), from: FRIEND }, speech('another'));
+  assert.equal(started.length, 1);
+});
+
+test('Claude settings that point anywhere else are refused', async () => {
+  for (const url of [
+    'https://evil.example/v1/claude_code/routines/trig_owner1/fire',
+    'https://api.anthropic.com.evil.example/v1/claude_code/routines/trig_owner1/fire',
+    'https://api.anthropic.com/v1/messages',
+    `${FIRE}?x=1`,
+  ]) {
+    assert.equal((await setClaude(KEY, { url, token: TOKEN })).status, 400);
+  }
+  assert.equal((await setClaude(KEY, { url: FIRE, token: 'x\ny' })).status, 400);
 });
 
 test('strangers are told how to connect, once', async () => {
@@ -152,9 +189,11 @@ test('disconnecting, or retiring the link, stops it', async () => {
   ]) {
     const key = newKey();
     await link(key, FRIEND);
+    await setClaude(key);
     await stop(key);
     await hear({ ...voice(), from: FRIEND }, speech('x'));
     assert.deepEqual(await readNotes(boxOf(key)), []);
+    assert.equal(await readClaude(boxOf(key)), null);
   }
 });
 

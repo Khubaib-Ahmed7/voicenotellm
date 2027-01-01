@@ -250,6 +250,14 @@ details {
   margin-top: 0.75rem;
 }
 
-#copy-mac {
+#copy-mac,
+#copy-instructions {
   margin-top: 0.6rem;
+}
+
+#instructions {
+  max-height: 9rem;
+  margin-top: 0.5rem;
+  overflow-y: auto;
+  white-space: pre-line;
 }

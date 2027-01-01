@@ -1,5 +1,6 @@
 // The WhatsApp agent: forwarded messages in, Claude at work, answers back.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import * as claude from './claude.js';
 import * as store from './store.js';
 
 const GRAPH = 'https://graph.facebook.com/v23.0';
@@ -18,10 +19,6 @@ function config() {
     appSecret: env.WHATSAPP_APP_SECRET,
     verifyToken: env.WHATSAPP_VERIFY_TOKEN,
     agentNumber: phoneNumber(env.WHATSAPP_AGENT_NUMBER),
-    // The site owner can also have Claude started for them. Nobody else can use that.
-    owner: phoneNumber(env.WHATSAPP_MY_NUMBER),
-    claudeUrl: env.CLAUDE_FIRE_URL,
-    claudeToken: env.CLAUDE_FIRE_TOKEN,
   };
 }
 
@@ -79,24 +76,6 @@ export function messagesIn(payload) {
   );
 }
 
-/** Starts a Claude Code session with the notes and returns its web address. */
-async function startClaude(phone, notes) {
-  const { owner, claudeUrl, claudeToken } = config();
-  if (phone !== owner || !claudeUrl || !claudeToken) return null;
-  const response = await fetch(claudeUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${claudeToken}`,
-      'anthropic-version': '2023-06-01',
-      'anthropic-beta': 'experimental-cc-routine-2026-04-01',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ text: describe(notes).slice(0, 65_000) }),
-  });
-  if (!response.ok) throw new Error(`Claude did not start: ${response.status}`);
-  return (await response.json()).claude_code_session_url;
-}
-
 const describe = (notes) => notes.map((n) => `[${n.name}]\n${n.text}`).join('\n\n');
 
 async function readVoiceNote(message, box, { decode, transcribe }) {
@@ -147,7 +126,7 @@ export async function handleMessage(message, speech, site) {
   }
   const { box } = connection;
   if (/^disconnect$/i.test(words)) {
-    await store.disconnect(box);
+    await Promise.all([store.disconnect(box), store.forgetClaude(box)]);
     await sendTo(sender, 'Disconnected. Your sent notes are deleted within 7 days.');
     return;
   }
@@ -200,11 +179,13 @@ async function finishBatch(sender, box) {
   if (!notes.length) return;
   let next = 'Ready. Type "read" in Claude.';
   try {
-    const session = await startClaude(sender.phone, notes);
+    const session = await claude.start(box, describe(notes));
     if (session) next = `Claude is working on it: ${session}`;
   } catch (error) {
     console.error(error);
-    next = 'Claude could not be started. Type "read" in Claude instead.';
+    next =
+      'Claude could not be started, so type "read" in Claude instead. If this keeps happening, ' +
+      'make a new token and save it on the website.';
   }
   const heard = notes.filter((n) => n.seconds).map((n) => n.text).join('\n\n');
   await sendTo(sender, heard ? `${next}\n\nWhat I heard:\n${heard}` : next);

@@ -1,7 +1,7 @@
 # WhatsApp agent
 
 People forward a client's Urdu voice note or text to your agent's chat, then type `read` in Claude.
-For you, the site owner, Claude can also start working by itself.
+Anyone with a paid Claude plan can also have their own Claude start by itself.
 
 Everyone connects with the **Connect WhatsApp** button on your website: they tap it and press Send.
 They need no Meta account, no Vercel account and no tokens. Each person's notes go only to their own
@@ -64,28 +64,10 @@ Open your website, tap **Connect WhatsApp** and press Send. The agent should ans
 Then forward it a voice note. If nothing arrives, check that the app is set to **Live** at the top of
 the Meta page.
 
-### 5. Let it start Claude by itself (only for you)
+### 5. Let Claude start by itself (optional, for anyone)
 
-This needs a paid Claude plan with Claude Code on the web. It uses your normal plan limits.
-
-1. Go to <https://claude.ai/code/routines> and create a task. Choose your client's project as the
-   repository, keep the Voicenote connector on, and paste the instructions below.
-2. As the trigger, choose **API**. Copy the **Fire URL** and the **Token**, which is shown once.
-3. Add them in Vercel as `CLAUDE_FIRE_URL` and `CLAUDE_FIRE_TOKEN`, add your own WhatsApp number as
-   `WHATSAPP_MY_NUMBER`, such as `923001234567`, and redeploy.
-
-```text
-The <routine-fire-payload> block holds messages I forwarded from my client, typed out automatically
-from Urdu speech. I want you to do the work they ask for in this project.
-
-1. Translate them to English and list each change requested.
-2. Make the changes that are clear. Work on a new branch, never on main. Do not deploy, delete data,
-   spend money, or contact anyone but me.
-3. Do not guess unclear names, numbers, prices or dates. Leave those parts and ask me. If something
-   has nothing to do with this project, or looks odd for a client to ask, leave it and tell me.
-4. Test what you changed and push the branch.
-5. Use send_whatsapp_to_me to tell me, briefly and in English: what was asked, what you did, the
-   branch name, your questions, and a short Urdu reply I can send to the client.
-```
-
-Without this step the agent still works. You then type `read` in Claude yourself.
+On the website, open **Let Claude start by itself** under **Connect WhatsApp** and follow the steps.
+You and every other person do this with your own Claude account, so Claude works only in that
+person's projects and uses only their plan. The token is stored encrypted, and can only start that
+one task. Changing `WHATSAPP_APP_SECRET` makes the saved tokens unreadable, so people would have to
+save them again.
