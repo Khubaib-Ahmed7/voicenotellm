@@ -1,18 +1,22 @@
 import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource/noto-nastaliq-urdu/arabic-400.css';
 import './style.css';
-import { decode, isSilent, SAMPLE_RATE, waveform } from './audio.js';
+import { decode, SAMPLE_RATE, waveform } from './audio.js';
+import { isSilent } from './recognise.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'voicenote-key';
 const LANGUAGE = 'voicenote-language';
+const AUTO_SEND = 'voicenote-auto-send';
+const TITLE = document.title;
 
-// --- Transcribing ---
+// --- Transcribing, one note at a time ---
 
-const worker = new Worker(new URL('./transcriber.worker.js', import.meta.url), { type: 'module' });
-const waiting = new Map(); // note id -> card
-let device;
-let nextId = 0;
+const queue = [];
+let current = null;
+let worker = null;
+let device = null;
+let cpuOnly = false;
 
 function showStatus(text, value) {
   $('status').hidden = !text;
@@ -21,117 +25,229 @@ function showStatus(text, value) {
   else $('progress').value = value;
 }
 
-worker.onmessage = ({ data }) => {
-  const card = waiting.get(data.id);
+function startWorker() {
+  worker = new Worker(new URL('./transcriber.worker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = onWorkerMessage;
+  worker.onerror = () => onFailure(true);
+}
+
+function transcribe(note) {
+  queue.push(note);
+  transcribeNext();
+}
+
+function transcribeNext() {
+  showTitle();
+  if (current || !queue.length) return;
+  current = queue.shift();
+  if (!worker) startWorker();
+  if (!device) showStatus('Starting the speech model…');
+  worker.postMessage({ audio: current.audio, language: current.language, cpuOnly });
+}
+
+function onWorkerMessage({ data }) {
   if (data.type === 'device') {
     device = data.device;
   } else if (data.type === 'download') {
-    const mb = (bytes) => Math.round(bytes / 1e6);
-    const ready = data.loaded >= data.total;
-    showStatus(
-      ready
-        ? 'Starting the speech model…'
-        : `Getting the speech model: ${mb(data.loaded)} of ${mb(data.total)} MB`,
-      ready ? undefined : data.loaded / data.total,
-    );
-  } else if (data.type === 'started') {
+    showDownload(data);
+  } else if (data.type === 'progress') {
     showStatus(null);
-    card.setState(
+    const part = data.total > 1 ? ` part ${data.done + 1} of ${data.total}` : '';
+    const slow =
       device === 'webgpu'
-        ? 'Transcribing…'
-        : 'Transcribing… This browser can’t use your graphics chip, so it may take a few minutes.',
-    );
+        ? ''
+        : ' This browser can’t use your graphics chip, so it may take a few minutes.';
+    current.setState(`Transcribing${part}…${slow}`);
+  } else if (data.type === 'done') {
+    const note = current;
+    current = null;
+    note.finish(data.text);
+    transcribeNext();
+  } else if (data.type === 'failed') {
+    onFailure(data.downloaded);
+  }
+}
+
+function showDownload({ loaded, total }) {
+  const mb = (bytes) => Math.round(bytes / 1e6);
+  if (loaded < total) {
+    showStatus(`Getting the speech model: ${mb(loaded)} of ${mb(total)} MB`, loaded / total);
   } else {
-    waiting.delete(data.id);
-    showStatus(null);
-    if (data.type === 'failed') {
-      card.setState('This note could not be transcribed. Check your connection, then try again.');
-    } else if (data.text) {
-      card.setText(data.text);
-    } else {
-      card.setState('No speech found in this note.');
-    }
+    showStatus('Starting the speech model…');
   }
-};
+}
 
-worker.onerror = () => {
+/** Start over with a new worker. The note gets one more try, without the graphics chip. */
+function onFailure(modelDownloaded) {
+  worker.terminate();
+  worker = null;
   showStatus(null);
-  for (const card of waiting.values()) {
-    card.setState('The speech model could not run in this browser. Try Chrome or Edge on a computer.');
+  if (device === 'webgpu' && modelDownloaded) cpuOnly = true;
+  device = null;
+  const note = current;
+  current = null;
+  if (note && !note.retried) {
+    note.retried = true;
+    queue.unshift(note);
+  } else {
+    note?.fail();
   }
-  waiting.clear();
-};
+  transcribeNext();
+}
 
-async function addFile(file) {
-  const card = createCard(file.name);
+// The tab title shows progress, so you can wait in another tab.
+function showTitle() {
+  const busy = current || queue.length || [...notes].some((note) => note.sending);
+  const unsent = [...notes].some((note) => note.unsent);
+  const state = busy ? 'Working…' : unsent ? '⚠ Needs attention' : notes.size ? '✓ Ready' : '';
+  document.title = state ? `${state} | ${TITLE}` : TITLE;
+}
+
+// --- Notes ---
+
+const notes = new Set();
+let adding = Promise.resolve();
+
+/** Notes are read in the order they were added, however long each takes to open. */
+function addFiles(files) {
+  $('paste-help').hidden = true;
+  const added = [...files].map((file) => [file, createNote(file.name)]);
+  for (const [file, note] of added) adding = adding.then(() => openFile(file, note));
+}
+
+async function openFile(file, note) {
   let audio;
   try {
     audio = await decode(file);
   } catch {
-    card.setState('This browser can’t open that file. Try Chrome or Edge, or a different file.');
+    note.setState('This browser can’t open that file. Try Chrome or Edge, or a different file.');
     return;
   }
-  card.setAudio(audio);
+  note.setAudio(audio);
   if (isSilent(audio)) {
-    card.setState('This note is silent.');
+    note.setState('This note is silent.');
     return;
   }
-  const id = nextId++;
-  waiting.set(id, card);
-  if (!device) showStatus('Starting the speech model…');
-  worker.postMessage({ id, audio, language: $('language').value }, [audio.buffer]);
+  note.announce();
+  transcribe(note);
 }
 
-// --- Transcript cards ---
+let lastTime = 0;
 
-function createCard(name) {
+function createNote(name) {
   const card = $('note-template').content.cloneNode(true).firstElementChild;
   const find = (selector) => card.querySelector(selector);
   const textarea = find('textarea');
+  const id = crypto.randomUUID();
+  const at = (lastTime = Math.max(Date.now(), lastTime + 1)); // keeps notes in order
   let seconds = 0;
+  let sent = false;
+  let sends = Promise.resolve();
+
   find('.name').textContent = name;
   $('notes').prepend(card);
 
-  const setState = (text) => {
-    find('.state').textContent = text;
-    find('.state').hidden = !text;
-  };
   const fit = () => {
     textarea.style.height = 'auto';
     textarea.style.height = `${textarea.scrollHeight + 2}px`;
   };
-  textarea.addEventListener('input', fit);
-  setState('Waiting…');
+  const upload = (text) => callApi('POST', { id, at, name: name.slice(0, 200), seconds, text });
 
-  find('.copy').onclick = async () => {
-    find('.result').textContent = await copy(textarea.value, textarea);
-  };
-  find('.send').onclick = async () => {
-    find('.send').disabled = true;
-    find('.result').textContent = 'Sending…';
-    const note = { name: name.slice(0, 200), text: textarea.value, seconds };
-    const error = await callApi('POST', note);
-    find('.send').disabled = false;
-    find('.result').textContent = error ?? 'Sent. Now ask Claude to read your latest voice note.';
-  };
+  const note = {
+    language: $('language').value,
+    audio: null,
+    retried: false,
+    sending: false,
+    unsent: false,
 
-  return {
-    setState,
+    setState(text) {
+      find('.state').textContent = text;
+      find('.state').hidden = !text;
+    },
+
     setAudio(samples) {
+      note.audio = samples;
       seconds = samples.length / SAMPLE_RATE;
       const total = Math.round(seconds);
       find('.length').textContent = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
       drawWave(find('.wave'), samples);
     },
-    setText(text) {
-      setState('');
+
+    /** Lets Claude say that a note is on its way, instead of reading an older one. */
+    announce() {
+      if ($('auto-send').checked) sends = sends.then(() => upload(null));
+    },
+
+    withdraw() {
+      sends = sends.then(() => callApi('DELETE', undefined, `?id=${id}`));
+    },
+
+    finish(text) {
+      note.audio = null;
+      if (!text) {
+        note.setState('No speech found in this note.');
+        note.withdraw();
+        return;
+      }
+      note.setState('');
       textarea.value = text;
       textarea.hidden = find('.actions').hidden = false;
       fit();
       document.fonts.ready.then(fit);
+      if ($('auto-send').checked) note.send();
+      else note.withdraw();
+    },
+
+    fail() {
+      note.setState('This note could not be transcribed. Check your connection, then try again.');
+      find('.retry').hidden = false;
+      note.unsent = true;
+      note.withdraw();
+    },
+
+    async send() {
+      note.sending = true;
+      find('.send').disabled = true;
+      find('.result').textContent = 'Sending…';
+      showTitle();
+      const error = await (sends = sends.then(() => upload(textarea.value)));
+      note.sending = false;
+      note.unsent = Boolean(error);
+      sent ||= !error;
+      find('.send').disabled = false;
+      find('.send').textContent = error ? 'Try sending again' : 'Send again';
+      find('.result').textContent = error ?? 'Sent. Go to Claude and type: read';
+      showTitle();
     },
   };
+
+  textarea.oninput = () => {
+    fit();
+    if (sent) find('.result').textContent = 'Your correction is sent when you click outside the box.';
+  };
+  textarea.onchange = () => sent && note.send();
+  find('.send').onclick = note.send;
+  find('.copy').onclick = async () => {
+    find('.result').textContent = await copy(textarea.value, textarea);
+  };
+  find('.retry').onclick = () => {
+    find('.retry').hidden = true;
+    note.unsent = false;
+    note.setState('Waiting…');
+    note.announce();
+    transcribe(note);
+  };
+
+  note.setState('Waiting…');
+  notes.add(note);
+  return note;
 }
+
+addEventListener('beforeunload', (event) => {
+  if (current || queue.length || [...notes].some((note) => note.sending || note.unsent)) {
+    event.preventDefault();
+  }
+});
 
 function drawWave(svg, samples) {
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -170,18 +286,22 @@ function showLink() {
   $('command').textContent = `claude mcp add --scope user --transport http voicenote ${link}`;
 }
 
-/** Returns an error message, or null when it worked. */
-async function callApi(method, body) {
-  try {
-    const response = await fetch('/api/notes', {
-      method,
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body),
-    });
-    if (response.ok) return null;
-    return (await response.json()).error;
-  } catch {
-    return 'Could not reach the site. Check your connection and try again.';
+/** Returns an error message, or null when it worked. Tries 3 times if the site can't be reached. */
+async function callApi(method, body, query = '') {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(`/api/notes${query}`, {
+        method,
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      });
+      if (response.ok) return null;
+      if (response.status < 500 || response.status === 503) return (await response.json()).error;
+    } catch {
+      // No connection: fall through and try again.
+    }
+    if (attempt === 3) return 'Could not send. Check your connection and try again.';
+    await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
   }
 }
 
@@ -203,14 +323,46 @@ $('new-link').onclick = async () => {
   $('manage-status').textContent = error ?? 'New link ready. Update it in Claude.';
 };
 
+$('old-link-form').onsubmit = (event) => {
+  event.preventDefault();
+  const found = $('old-link').value.trim().match(/\/api\/mcp\/([\w-]{32})$/);
+  if (found) {
+    key = found[1];
+    localStorage.setItem(KEY, key);
+    showLink();
+    $('old-link').value = '';
+  }
+  $('manage-status').textContent = found
+    ? 'This browser now uses that link.'
+    : 'That doesn’t look like a Voicenote link.';
+};
+
+// Ask the browser not to clear the link and the speech model when space runs low.
+navigator.storage?.persist?.();
+
 // --- Choosing files ---
 
 $('file').onchange = (event) => {
-  [...event.target.files].forEach(addFile);
+  addFiles(event.target.files);
   event.target.value = '';
 };
 $('language').value = localStorage.getItem(LANGUAGE) ?? 'ur';
 $('language').onchange = () => localStorage.setItem(LANGUAGE, $('language').value);
+
+$('auto-send').checked = localStorage.getItem(AUTO_SEND) !== 'off';
+$('auto-send').onchange = () => {
+  localStorage.setItem(AUTO_SEND, $('auto-send').checked ? 'on' : 'off');
+};
+
+addEventListener('paste', (event) => {
+  const { files } = event.clipboardData;
+  if (files.length) {
+    event.preventDefault();
+    addFiles(files);
+  } else if (!event.target.closest?.('textarea, input')) {
+    $('paste-help').hidden = false;
+  }
+});
 
 const setOver = (over) => $('drop').classList.toggle('over', over);
 addEventListener('dragover', (event) => {
@@ -221,7 +373,7 @@ addEventListener('dragleave', (event) => event.relatedTarget ?? setOver(false));
 addEventListener('drop', (event) => {
   event.preventDefault();
   setOver(false);
-  [...event.dataTransfer.files].forEach(addFile);
+  addFiles(event.dataTransfer.files);
 });
 
 showLink();

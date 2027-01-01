@@ -1,10 +1,10 @@
-// Transcripts sent from the website, kept for the Claude connector to read.
+// Voice notes sent from the website, kept for the Claude connector to read.
 import { createHash } from 'node:crypto';
 import { Redis } from '@upstash/redis';
 
 export const MAX_NOTES = 20;
-export const KEEP_SECONDS = 7 * 24 * 60 * 60;
-const SENDS_PER_MINUTE = 30;
+const KEEP_SECONDS = 7 * 24 * 60 * 60;
+const SENDS_PER_MINUTE = 60;
 
 export class NotConfigured extends Error {}
 
@@ -22,30 +22,46 @@ function database() {
 export const isKey = (key) => typeof key === 'string' && /^[A-Za-z0-9_-]{32}$/.test(key);
 
 // Only a hash of the private key is stored, so the database does not reveal anyone's link.
-const notesKey = (key) => `notes:${createHash('sha256').update(key).digest('hex')}`;
+const hash = (key) => createHash('sha256').update(key).digest('hex');
+const mailbox = (key) => `voicenotes:${hash(key)}`;
 
-export async function addNote(key, note) {
+/** Every stored note as [id, note], newest first, including any that should be deleted. */
+async function entries(key) {
   const db = database();
-  const id = notesKey(key);
-  if (!db) {
-    memory.set(id, [note, ...(memory.get(id) ?? [])].slice(0, MAX_NOTES));
-    return;
-  }
-  await db.multi().lpush(id, note).ltrim(id, 0, MAX_NOTES - 1).expire(id, KEEP_SECONDS).exec();
+  const notes = db ? await db.hgetall(mailbox(key)) : memory.get(mailbox(key));
+  return Object.entries(notes ?? {}).sort(([, a], [, b]) => b.at - a.at);
 }
 
-/** The newest `count` notes, oldest first. */
-export async function readNotes(key, count) {
+const isCurrent = ([, note], index) =>
+  index < MAX_NOTES && note.at > Date.now() - KEEP_SECONDS * 1000;
+
+/** Save a note, replacing any earlier version with the same id. */
+export async function saveNote(key, id, note) {
   const db = database();
-  const id = notesKey(key);
-  const notes = db ? await db.lrange(id, 0, count - 1) : (memory.get(id) ?? []).slice(0, count);
-  return notes.reverse();
+  const box = mailbox(key);
+  if (db) await db.multi().hset(box, { [id]: note }).expire(box, KEEP_SECONDS).exec();
+  else memory.set(box, { ...memory.get(box), [id]: note });
+
+  const old = (await entries(key)).filter((entry, index) => !isCurrent(entry, index));
+  if (old.length) await removeNotes(key, old.map(([oldId]) => oldId));
 }
 
-export async function deleteNotes(key) {
+/** Notes from the last 7 days, newest first. */
+export async function readNotes(key) {
+  return (await entries(key)).filter(isCurrent).map(([, note]) => note);
+}
+
+export async function removeNotes(key, ids) {
   const db = database();
-  if (db) await db.del(notesKey(key));
-  else memory.delete(notesKey(key));
+  if (db) await db.hdel(mailbox(key), ...ids);
+  else ids.forEach((id) => delete memory.get(mailbox(key))?.[id]);
+}
+
+export async function removeAllNotes(key) {
+  const db = database();
+  // notes: is where the first version of the site kept them.
+  if (db) await db.del(mailbox(key), `notes:${hash(key)}`);
+  else memory.delete(mailbox(key));
 }
 
 export async function allowSend(ip) {

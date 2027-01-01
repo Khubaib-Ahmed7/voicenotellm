@@ -14,10 +14,7 @@ def _show_progress(done: int, total: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="voicenote-mcp", description=__doc__)
     commands = parser.add_subparsers(dest="command")
-    setup = commands.add_parser("setup", help="download the speech model (once)")
-    setup.add_argument(
-        "--accurate", action="store_true", help="larger, slower model that makes fewer mistakes"
-    )
+    commands.add_parser("setup", help="download the speech model (once)")
     transcribe = commands.add_parser("transcribe", help="transcribe files without Claude")
     transcribe.add_argument("files", nargs="*", help="default: the newest note in Downloads")
     transcribe.add_argument("--language", default="ur")
@@ -27,7 +24,7 @@ def main() -> None:
 
     try:
         if args.command == "setup":
-            name = engine.ACCURATE_MODEL if args.accurate else engine.FAST_MODEL
+            name = engine.active_model()
             print(f"Getting speech model {name}...")
             print(f"\nReady: {engine.download(name, _show_progress)}")
         elif args.command == "transcribe":

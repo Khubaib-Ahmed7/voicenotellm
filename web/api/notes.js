@@ -1,12 +1,23 @@
-// The website saves and deletes transcripts here, using the visitor's private key.
+// The website saves and deletes notes here, using the visitor's private key.
 import { z } from 'zod';
-import { addNote, allowSend, deleteNotes, isKey, NotConfigured } from '../lib/store.js';
+import {
+  allowSend,
+  isKey,
+  NotConfigured,
+  removeAllNotes,
+  removeNotes,
+  saveNote,
+} from '../lib/store.js';
 
-const MAX_BODY = 100_000;
+const MAX_BODY = 400_000;
+const TOO_LONG = 'This note is too long to send. Copy the text and paste it into Claude instead.';
+const Id = z.string().regex(/^[\w-]{8,64}$/);
 const Note = z.object({
+  id: Id,
   name: z.string().max(200),
-  text: z.string().trim().min(1).max(20_000),
   seconds: z.number().nonnegative().max(86_400),
+  at: z.number().int().positive(), // when the note was added, so edits keep their place
+  text: z.string().trim().min(1).max(100_000).nullable(), // null while it is being transcribed
 });
 
 const reply = (status, body) => Response.json(body, { status });
@@ -31,24 +42,30 @@ export function POST(request) {
     if (!(await allowSend(ip))) return reply(429, { error: 'Too many notes. Wait a minute.' });
 
     const body = await request.text();
-    if (body.length > MAX_BODY) return reply(413, { error: 'This note is too long.' });
+    if (body.length > MAX_BODY) return reply(413, { error: TOO_LONG });
     let json;
     try {
       json = JSON.parse(body);
     } catch {
       return reply(400, { error: 'Invalid note.' });
     }
+    if (json?.text?.length > 100_000) return reply(413, { error: TOO_LONG });
     const note = Note.safeParse(json);
-    if (!note.success) return reply(400, { error: 'This note is empty or too long.' });
+    if (!note.success) return reply(400, { error: 'This note is empty.' });
 
-    await addNote(key, { ...note.data, at: new Date().toISOString() });
+    const { id, ...fields } = note.data;
+    // A computer with a fast clock must not pin its note above later ones.
+    await saveNote(key, id, { ...fields, at: Math.min(fields.at, Date.now()) });
     return reply(201, { ok: true });
   });
 }
 
+/** Deletes one note with ?id=, or all of them. */
 export function DELETE(request) {
   return withKey(request, async (key) => {
-    await deleteNotes(key);
+    const id = new URL(request.url).searchParams.get('id');
+    if (id === null) await removeAllNotes(key);
+    else if (Id.safeParse(id).success) await removeNotes(key, [id]);
     return reply(200, { ok: true });
   });
 }

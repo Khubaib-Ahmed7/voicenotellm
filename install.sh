@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs voicenote-mcp on this Mac and connects it to Claude Code.
-# Usage: bash install.sh [--accurate]
+# Usage: bash install.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -21,7 +21,7 @@ uv tool install --force --reinstall-package voicenote-mcp --python 3.12 \
   --no-build-package av --no-build-package pywhispercpp --no-build-package numpy .
 TOOL="$(uv tool dir --bin)/voicenote-mcp"
 
-"$TOOL" setup "$@"
+"$TOOL" setup
 
 if command -v claude >/dev/null; then
   claude mcp remove --scope user voicenote >/dev/null 2>&1 || true

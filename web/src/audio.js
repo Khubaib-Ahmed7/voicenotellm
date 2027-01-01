@@ -1,5 +1,4 @@
 export const SAMPLE_RATE = 16_000;
-const SILENCE_PEAK = 0.005;
 
 /** Decode an audio file to the 16 kHz mono samples Whisper needs. */
 export async function decode(file) {
@@ -14,9 +13,6 @@ export async function decode(file) {
   }
   return samples;
 }
-
-// Whisper invents words when given silence.
-export const isSilent = (samples) => samples.every((value) => Math.abs(value) < SILENCE_PEAK);
 
 /** Loudness of each of `bars` slices, from 0 to 1, for drawing the waveform. */
 export function waveform(samples, bars) {

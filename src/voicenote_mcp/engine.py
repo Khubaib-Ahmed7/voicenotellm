@@ -10,9 +10,11 @@ import requests
 
 from .audio import SAMPLE_RATE, VoiceNoteError
 
-FAST_MODEL = "large-v3-turbo-q5_0"
-ACCURATE_MODEL = "large-v3-q5_0"
-MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{name}.bin"
+# Whisper large-v3-turbo trained for Urdu by Muhammad Umair Mukati (CC BY-SA 4.0). It makes far
+# fewer mistakes than the original and writes English words in English letters.
+DEFAULT_MODEL = "urdu-whisper-turbo-q5_0"
+DEFAULT_MODEL_URL = "https://huggingface.co/umairmukati/urdu-whisper-turbo/resolve/main"
+OTHER_MODELS_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
 GGML_MAGIC = b"lmgg"
 SILENCE_PEAK = 0.005
 
@@ -29,20 +31,18 @@ def model_path(name: str) -> Path:
 
 
 def active_model() -> str:
-    """VOICENOTE_MODEL if set, otherwise the most accurate model that has been downloaded."""
-    if name := os.environ.get("VOICENOTE_MODEL"):
-        return name
-    return ACCURATE_MODEL if model_path(ACCURATE_MODEL).exists() else FAST_MODEL
+    return os.environ.get("VOICENOTE_MODEL") or DEFAULT_MODEL
 
 
 def download(name: str, progress: Callable[[int, int], None] = lambda done, total: None) -> Path:
     target = model_path(name)
     if target.exists():
         return target
+    base = DEFAULT_MODEL_URL if name == DEFAULT_MODEL else OTHER_MODELS_URL
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".part")
     try:
-        with requests.get(MODEL_URL.format(name=name), stream=True, timeout=60) as response:
+        with requests.get(f"{base}/{target.name}", stream=True, timeout=60) as response:
             response.raise_for_status()
             total = int(response.headers.get("Content-Length", 0))
             done = 0

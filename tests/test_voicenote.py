@@ -54,14 +54,6 @@ def test_latest_with_no_notes(tmp_path):
         audio.latest(str(tmp_path))
 
 
-def test_accurate_model_preferred_once_downloaded(tmp_path, monkeypatch):
-    monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path))
-    monkeypatch.delenv("VOICENOTE_MODEL", raising=False)
-    assert engine.active_model() == engine.FAST_MODEL
-    engine.model_path(engine.ACCURATE_MODEL).touch()
-    assert engine.active_model() == engine.ACCURATE_MODEL
-
-
 def test_broken_download_is_not_kept(tmp_path, monkeypatch):
     class Response:
         headers = {}
@@ -79,7 +71,7 @@ def test_broken_download_is_not_kept(tmp_path, monkeypatch):
 
 def test_silence_is_not_sent_to_the_model(tmp_path, monkeypatch):
     monkeypatch.setenv("VOICENOTE_MODEL_DIR", str(tmp_path))
-    engine.model_path(engine.FAST_MODEL).touch()  # an empty file would fail to load
+    engine.model_path(engine.DEFAULT_MODEL).touch()  # an empty file would fail to load
     assert engine.transcribe(np.zeros(48_000, dtype=np.float32)) == ""
 
 

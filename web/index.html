@@ -21,16 +21,16 @@
       <section class="intro">
         <h1>Your client talks in Urdu. Claude gets the text.</h1>
         <p>
-          Drop in a WhatsApp voice note and it becomes text you can paste into Claude. It's free, and
-          the audio never leaves your device.
+          Paste in a WhatsApp voice note, then tell Claude to read it. It's free, and the audio never
+          leaves your device.
         </p>
       </section>
 
       <section class="tool" aria-label="Transcribe a voice note">
         <label class="drop" id="drop">
           <input type="file" id="file" accept="audio/*,.ogg,.opus,.oga,.m4a" multiple />
-          <strong>Choose voice notes</strong>
-          <span>or drop them here</span>
+          <strong>Paste, drop or choose a voice note</strong>
+          <span>Copy it in WhatsApp, then press Ctrl+V or ⌘V here</span>
         </label>
         <div class="options">
           <label for="language">Spoken language</label>
@@ -41,9 +41,17 @@
             <option value="en">English</option>
           </select>
         </div>
+        <label class="auto">
+          <input type="checkbox" id="auto-send" checked />
+          <span>Send the text to my Claude link automatically. It is stored for up to 7 days.</span>
+        </label>
         <p class="hint">
           The first time, your browser downloads a free speech model of about 760 MB. Chrome or Edge
           on a computer works best.
+        </p>
+        <p id="paste-help" role="alert" hidden>
+          That paste had no voice note in it. In WhatsApp, save the voice note to your computer, then
+          drop the file here.
         </p>
         <div class="status" id="status" role="status" hidden>
           <span id="status-text"></span>
@@ -56,8 +64,8 @@
       <section class="connect" id="connect">
         <h2>Connect Claude</h2>
         <p>
-          Add your private link to Claude once. After that, press <b>Send to Claude</b> on any
-          transcript and ask Claude to read your latest voice note.
+          Add your private link to Claude once. After that, paste a voice note above and ask Claude to
+          read it.
         </p>
         <div class="link">
           <input id="link" readonly aria-label="Your private connector link" />
@@ -66,17 +74,25 @@
         <ol>
           <li>In Claude, open <b>Settings</b>, then <b>Connectors</b>.</li>
           <li>Choose <b>Add custom connector</b>, paste your link and save.</li>
-          <li>In a chat, type: <q>Read my latest voice note and list the changes.</q></li>
+          <li>In a chat, type: <q>read</q>. If Claude asks for permission, choose <b>Always allow</b>.</li>
         </ol>
+        <details>
+          <summary>Already connected from another browser?</summary>
+          <p>Paste the link you gave Claude, so this browser sends to the same place.</p>
+          <form class="link" id="old-link-form">
+            <input id="old-link" aria-label="Your existing link" autocomplete="off" required />
+            <button>Use this link</button>
+          </form>
+        </details>
         <details>
           <summary>Using Claude Code?</summary>
           <p>Run this once in your terminal:</p>
           <code id="command"></code>
         </details>
         <p class="hint">
-          Treat this link like a password: anyone who has it can read the transcripts you send. Only
-          text you send is stored, and it is deleted within 7 days of your last note. The
-          link is remembered only in this browser.
+          Treat this link like a password: anyone who has it can read the transcripts you send. Sent
+          text is deleted after 7 days. Each browser and web address gets its own link, so always use
+          this site in the same browser.
         </p>
         <div class="manage">
           <button type="button" class="quiet" id="delete-notes">Delete my sent notes</button>
@@ -97,6 +113,7 @@
           <div class="meta"><span class="name"></span><span class="length"></span></div>
         </header>
         <p class="state" role="status"></p>
+        <button type="button" class="retry" hidden>Try again</button>
         <textarea aria-label="Transcript" dir="auto" hidden></textarea>
         <div class="actions" hidden>
           <button type="button" class="copy">Copy text</button>

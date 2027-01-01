@@ -15,12 +15,9 @@ Download this repository, then run this in its folder:
 bash install.sh
 ```
 
-The speech model is a one-time download of roughly 0.5 GB. For better accuracy at lower speed, use
-the larger model (roughly 1 GB) instead:
-
-```bash
-bash install.sh --accurate
-```
+The speech model is a one-time download of roughly 0.5 GB. It is
+[Urdu Whisper turbo](https://huggingface.co/umairmukati/urdu-whisper-turbo) by Muhammad Umair
+Mukati (CC BY-SA 4.0), which is trained for Urdu and writes English words in English letters.
 
 ## Use
 
@@ -41,7 +38,8 @@ Transcripts contain mistakes. Check names, numbers, prices and dates with your c
 
 [`web/`](web) is a website that does the same job without installing anything. Whisper runs in the
 visitor's browser, so audio is not uploaded. Each visitor gets a private link to add to Claude as a
-custom connector, which reads only the transcripts they choose to send.
+custom connector, which reads only the transcripts sent from their
+browser. Sending is automatic unless they turn it off.
 
 To deploy it free on [Vercel](https://vercel.com/new):
 
@@ -59,7 +57,7 @@ cd web && npm install && npm run dev
 
 | Variable | Purpose |
 |---|---|
-| `VOICENOTE_MODEL` | Use a specific whisper.cpp model, such as `large-v3-turbo-q5_0`. By default the accurate model is used if it is installed |
+| `VOICENOTE_MODEL` | Use a specific whisper.cpp model, such as `large-v3-turbo-q5_0`. Run `voicenote-mcp setup` after changing it |
 | `VOICENOTE_MODEL_DIR` | Where models are stored (default `~/.cache/voicenote-mcp`) |
 
 ## Develop

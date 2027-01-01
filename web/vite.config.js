@@ -10,7 +10,7 @@ const api = {
 };
 
 async function serveApi(req, res, next) {
-  const route = req.url === '/api/notes' ? notes : req.url.startsWith('/api/mcp/') ? mcp : null;
+  const route = /^\/api\/notes(\?|$)/.test(req.url) ? notes : req.url.startsWith('/api/mcp/') ? mcp : null;
   if (!route) return next();
   const handler = route[req.method];
   if (!handler) return res.writeHead(405).end();

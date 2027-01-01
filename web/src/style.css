@@ -110,6 +110,19 @@ h2 {
   margin-top: 1rem;
 }
 
+.auto {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  cursor: pointer;
+}
+
+.auto input {
+  flex: none;
+  accent-color: var(--green);
+}
+
 .hint {
   margin: 0.75rem 0 0;
   color: var(--soft);
@@ -182,6 +195,7 @@ textarea {
   color: inherit;
   font: 1.15rem / 2.3 'Bricolage Grotesque Variable', 'Noto Nastaliq Urdu', serif;
   resize: vertical;
+  field-sizing: content;
 }
 
 .actions,

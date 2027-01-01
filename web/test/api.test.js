@@ -1,24 +1,38 @@
 // Runs against the in-memory store, or a real Redis REST endpoint if KV_REST_API_URL is set.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { DELETE, POST } from '../api/notes.js';
 import * as mcp from '../api/mcp/[key].js';
+import { DELETE, POST } from '../api/notes.js';
 
+const MINUTE = 60_000;
 const newKey = () => randomBytes(24).toString('base64url');
-const note = (text) => ({ name: 'note.ogg', text, seconds: 12.4 });
+const note = (text, fields = {}) => ({
+  id: randomUUID(),
+  name: 'note.ogg',
+  text,
+  seconds: 12.4,
+  at: Date.now(),
+  ...fields,
+});
 
-const call = (handler, method, key, body) =>
-  handler(
-    new Request('http://localhost/api/notes', {
+function call(method, key, body, query = '') {
+  const handler = method === 'POST' ? POST : DELETE;
+  return handler(
+    new Request(`http://localhost/api/notes${query}`, {
       method,
       headers: key ? { Authorization: `Bearer ${key}` } : {},
       body: typeof body === 'string' ? body : body && JSON.stringify(body),
     }),
   );
+}
 
-async function askClaude(key, args = {}) {
+async function send(key, ...args) {
+  assert.equal((await call('POST', key, note(...args))).status, 201);
+}
+
+async function read(key, args = {}) {
   const transport = new StreamableHTTPClientTransport(new URL(`http://localhost/api/mcp/${key}`), {
     fetch: (url, init) => {
       const request = new Request(url, init);
@@ -27,8 +41,6 @@ async function askClaude(key, args = {}) {
   });
   const client = new Client({ name: 'test', version: '1' });
   await client.connect(transport);
-  const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ['get_voice_notes']);
   const result = await client.callTool({ name: 'get_voice_notes', arguments: args });
   await client.close();
   return result.content[0].text;
@@ -36,34 +48,67 @@ async function askClaude(key, args = {}) {
 
 test('a sent note is readable through the connector, only with its own key', async () => {
   const key = newKey();
-  assert.equal((await call(POST, 'POST', key, note('ہوم پیج کا بینر'))).status, 201);
-  assert.match(await askClaude(key), /^\[note\.ogg \| sent .+ \| 12s\]\nہوم پیج کا بینر$/);
-  assert.match(await askClaude(newKey()), /^No voice notes here/);
+  await send(key, 'ہوم پیج کا banner');
+  assert.equal(await read(key), '[note.ogg | added just now | 12s]\nہوم پیج کا banner');
+  assert.match(await read(newKey()), /^No voice notes here/);
 });
 
-test('returns the newest notes, oldest first, and keeps at most 20', async () => {
+test('notes added together are read together, oldest first, without older ones', async () => {
   const key = newKey();
-  for (let i = 1; i <= 22; i++) await call(POST, 'POST', key, note(`text-${i}.`));
-  const found = async (count) => (await askClaude(key, { count })).match(/text-\d+/g);
-  assert.deepEqual(await found(2), ['text-21', 'text-22']);
-  const all = await found(20);
-  assert.equal(all.length, 20);
-  assert.equal(all[0], 'text-3');
+  await send(key, 'text-b', { at: Date.now() - MINUTE });
+  await send(key, 'text-old', { at: Date.now() - 60 * MINUTE });
+  await send(key, 'text-c');
+  const text = await read(key);
+  assert.deepEqual(text.match(/text-\w+/g), ['text-b', 'text-c']);
+  assert.match(text, /1 older note/);
+  assert.deepEqual((await read(key, { count: 1 })).match(/text-\w+/g), ['text-c']);
+  assert.match(await read(key, { count: 5 }), /text-old/);
 });
 
-test('deleting removes every note', async () => {
+test('an unfinished note is reported, then replaced by its text', async () => {
   const key = newKey();
-  await call(POST, 'POST', key, note('secret'));
-  assert.equal((await call(DELETE, 'DELETE', key)).status, 200);
-  assert.match(await askClaude(key), /^No voice notes here/);
+  const id = randomUUID();
+  await send(key, 'text-old', { at: Date.now() - 60 * MINUTE });
+  await send(key, null, { id });
+  assert.match(await read(key), /^NOT READY: 1 [^]*text-old/);
+  await send(key, 'text-new', { id });
+  await send(key, 'text-corrected', { id });
+  assert.deepEqual((await read(key, { count: 9 })).match(/text-\w+/g), ['text-old', 'text-corrected']);
+  assert.doesNotMatch(await read(key), /NOT READY/);
+  await send(key, null, { at: Date.now() - 31 * MINUTE });
+  assert.doesNotMatch(await read(key), /NOT READY/);
+});
+
+test('keeps the newest 20 notes, and none older than 7 days', async () => {
+  const key = newKey();
+  await send(key, 'text-expired', { at: Date.now() - 8 * 24 * 60 * MINUTE });
+  assert.match(await read(key), /^No voice notes here/);
+  for (let i = 1; i <= 22; i++) await send(key, `text-${i}`, { at: Date.now() - (30 - i) * 1000 });
+  const found = (await read(key, { count: 20 })).match(/text-\w+/g);
+  assert.equal(found.length, 20);
+  assert.equal(found[0], 'text-3');
+});
+
+test('deletes one note or all of them', async () => {
+  const key = newKey();
+  const id = randomUUID();
+  await send(key, 'text-a', { id });
+  await send(key, 'text-b');
+  await call('DELETE', key, undefined, `?id=${id}`);
+  assert.deepEqual((await read(key)).match(/text-\w+/g), ['text-b']);
+  assert.equal((await call('DELETE', key)).status, 200);
+  assert.match(await read(key), /^No voice notes here/);
 });
 
 test('rejects bad keys and bad notes', async () => {
-  assert.equal((await call(POST, 'POST', null, note('x'))).status, 401);
-  assert.equal((await call(POST, 'POST', 'short', note('x'))).status, 401);
-  assert.equal((await call(POST, 'POST', newKey(), note('   '))).status, 400);
-  assert.equal((await call(POST, 'POST', newKey(), '{broken')).status, 400);
-  assert.equal((await call(POST, 'POST', newKey(), note('x'.repeat(200_000)))).status, 413);
+  const status = async (...args) => (await call('POST', ...args)).status;
+  assert.equal(await status(null, note('x')), 401);
+  assert.equal(await status('short', note('x')), 401);
+  assert.equal(await status(newKey(), note('   ')), 400);
+  assert.equal(await status(newKey(), note('x', { id: 'a b' })), 400);
+  assert.equal(await status(newKey(), '{broken'), 400);
+  assert.equal(await status(newKey(), 'null'), 400);
+  assert.equal(await status(newKey(), note('x'.repeat(100_001))), 413);
   const response = await mcp.POST(new Request('http://localhost/api/mcp/short', { method: 'POST' }));
   assert.equal(response.status, 404);
 });
